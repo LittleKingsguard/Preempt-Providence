@@ -35,8 +35,18 @@ intended for a different host role:
 | **Direct graph** | `new Node(data)` + `supervisor.registerNode(node)` | Programmatic `Node` construction with `base` data + `addLayer`/`addAnchor` — the same data model translate produces | Hosts that build the graph in code, migrations |
 | **Managed mutation channel** | `supervisor.apply(op)` | Wire or node-shaped ops: structural (`attach`/`detach`/`move`/`destroy`/`clone-instance`) + `state-slice` (`mutation: [{ targetProp, mode, value }]`). Journaled, replayable, gated (`unknown-node`, `single-parent`, `cycle-detected`, `placement-target-blocked`). | Runtime updates through the **managed channel only** — handlers and hosts never write nodes directly |
 | **Client API** | `clientAPI.apply(nodeRef, mutation)` | The 2-method surface (`apply` / `getState`) wrapping a `state-slice`; in-tree gating | Handler bodies (`context.clientAPI`) |
-| **Serialized document** | `serializeSlice(node, kids)` / `loadState(doc)` | `node → JSON → parse → recompile` SSR round-trip | SSR + hydration hosts |
+| **Serialized document** | `serializeSlice(node, kids)` / `loadState(doc)` | `node → JSON → parse → re-seed`. **Structure only:** no node state carries `handlers` (no body, name or source) for any handler class, and an injected `handlers` key is ignored at load | SSR + hydration hosts |
 | **Dispatch** | `supervisor.dispatchEvent(target, event, …args)` / `dispatchPhase` | A TRIGGER: runs the target's handler bodies with `(event, context)`; never drains pass-2, never re-renders by itself | Interaction handling (the host re-emits on demand) |
+
+**A serialized document carries no behaviour.** It restores structure — nodes,
+props, css, content, anchors — and the host re-supplies handler bodies
+in-process by name (`state-slice` with `targetProp: 'handlers'`, `layer-apply`
+with `data.handlers`, or the pre-mount `addLayer` seam). Behaviour round-trip is
+a property of the **legacy** reverse direction alone: `reverseTranslate`
+re-emits a live body as its source text and omits a native/bound one. This is a
+deliberate contract, not an omission — a document cannot carry a live function's
+environment (`docs/specs/serialize.md` SER-H8; decisions.md
+`SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR`).
 
 Every surface converges on the same anchor-graph `Supervisor` — the input
 format changes, the engine contract does not.

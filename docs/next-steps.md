@@ -8,6 +8,19 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
+## ✎ LANDED 2026-11-30 — `AN-2` / `SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR` (answer-by-declaration; no engine byte)
+
+> The downstream `modularity` handoff (`AN-2`) asked the owner to declare what a node's behaviour
+> means in a persisted document. Gate: **`docs/specs/handoffs-review-12.md`** (three-agent, item 9) —
+> **(a) ACCEPT** (keep the serializer structure-only + declare it on the SHIPPED surface), **(b)/(c)
+> REJECT** (a `handlers` key would make `loadState`/`_restoreBase` an eval boundary or seed
+> dead-but-live-looking listeners, and the class split cannot be drawn). Decision:
+> `docs/decisions.md` `SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR`; the reverse half is the existing
+> `Q4` (`docs/pending.md`), unchanged. Landed: `src/core/serialize.ts` docblocks (→
+> `dist/core/serialize.d.ts`), `README.md`, `docs/specs/serialize.md` §1/§4, `docs/specs/translate.md`
+> TR-H4, `docs/skills/designing-pages.md` §8/§11, pin `tests/unit/serialized-doc-structure-only.test.ts`
+> SD-1…SD-5. **Not a defect; no tracker row in `defects.md`.** Version bumped to **`0.6.1`** in the release-prep pass (`docs/releases.md` 0.6.1 line + `docs/decisions.md` `RELEASE-0.6.1`); tag/release-commit/publish are the cut.
+
 ## ✎✎ LANDED 2026-11-23 — `CONDENSE-CENSUS-NO-DEDUPE` (the queue head and the release gate; its brief is kept below as the record)
 
 > **WHAT SHIPPED:** `condense()`'s census now dedupes by node IDENTITY (`const kidSet = new Set(kids)` plus a skip in

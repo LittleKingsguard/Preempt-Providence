@@ -29,8 +29,15 @@ export type SerializedRenderDoc = {
 Every node state carries `id` + `anchors[]` (typed refs — string targets only;
 `parent` refs ride child anchors; live object targets are rejected at the
 schema boundary, SER-F3). Children are **derived, never stored** — the family
-shape is reconstructed from anchor refs on load. Handler bodies (functions)
-are runtime-only and never serialize (SER-H8). **Seam child anchors
+shape is reconstructed from anchor refs on load. **A node state carries NO
+`handlers` member — no body, name or source — for ANY handler class** (an
+authored base body and a host-installed layer closure alike); handler bodies
+(functions) are runtime-only and never serialize (SER-H8), and `loadState`
+ignores an injected `handlers` key rather than seeding it
+(decisions.md `SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR`). The reverse direction is
+the ONLY behaviour-bearing one and differs by design: `nodeToLegacy` re-emits
+a live body as its SOURCE text and omits native/bound code (`translate.md`
+TR-H4). **Seam child anchors
 (`role: 'child'` + `options.seam`) on content entries that are instances of
 the emitted census are stripped at emit (C2)** — the seed's one-child limit
 would drop them anyway, and the strip removes the dangling
@@ -200,8 +207,14 @@ DEFECT #9 semantics, `translateLegacy` uses the same factory internally):
   states, and a subsequent re-mint per the batches record then DOUBLES the
   rows (the replace-in-place layer is runtime-only — it never round-trips).
   Tracked: defects.md ADVERSARIAL-S4.
-- **Handlers stay runtime-only**: function bodies never serialize; a host
-  re-supplies bodies by name (the layer seam — see handlers.md §6).
+- **Handlers stay runtime-only (SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR)**: no node
+  state carries a `handlers` member — for the authored base class and the
+  host-installed layer class alike — and an injected `handlers` key is ignored
+  by `loadState` (never seeded). A host re-supplies bodies by name (the layer
+  seam — see handlers.md §6). The CONTRAST is declared, not a contradiction:
+  the legacy reverse DOES carry behaviour (live bodies as source text;
+  native/bound omitted — `translate.md` TR-H4), because that direction is a
+  best-effort projection of an in-process graph, not a persistence format.
 - **Feature 3 base (2026-08-25, handoffs-review-8.md D2/D9):** the condensed
   journal base is a `SerializedRenderDoc` — it INHERITS every residual above
   (handler bodies stay post-base; minted-row/link ids are fresh on re-mint;

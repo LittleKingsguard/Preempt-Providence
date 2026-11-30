@@ -18,6 +18,20 @@ export type SerializedAnchor = {
   parent?: string
 }
 
+/** The serialized node state — STRUCTURE ONLY: it carries **no `handlers`
+ *  member**, for ANY handler class (an authored base body and a host-installed
+ *  layer closure alike). A document restores a graph whose behaviour the host
+ *  re-supplies in-process by name — `state-slice targetProp:'handlers'`,
+ *  `layer-apply` with `data.handlers`, or the pre-mount `addLayer` seam
+ *  (`docs/skills/designing-pages.md` §5.3) — never from graph text.
+ *
+ *  The LEGACY reverse direction is the only behaviour-bearing one: it
+ *  re-emits a live body as its SOURCE text and omits a native/bound one
+ *  (`translate.md` TR-H4). That is not a contradiction — a document cannot
+ *  carry a live function's environment — and it is why an injected `handlers`
+ *  key in a document is IGNORED, never seeded (`parseNodeState`'s whitelist).
+ *  SER-H8, `docs/specs/serialize.md` §1/§4; decisions.md
+ *  SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR. */
 export interface RenderNodeState {
   id: NodeRef
   state: 'in-tree'
@@ -113,6 +127,9 @@ function cssState(css: Record<string, unknown>): RenderNodeState['css'] {
   return out
 }
 
+/** One node → its serialized STRUCTURE (SER-R1). The output carries no
+ *  `handlers` member for any class — see `RenderNodeState`'s docblock; this
+ *  is the persistence boundary, not an API limit on handler bodies. */
 export function serializeNode(node: Node): RenderNodeState {
   const props = node.props
   const content = node.content
@@ -285,6 +302,13 @@ function assertNoLiveTargets(v: unknown): void {
   }
 }
 
+/** One serialized state → seed data. UNKNOWN MEMBERS ARE IGNORED, NEVER
+ *  SEEDED — in particular an injected `handlers` member (any spelling: source
+ *  text or a name-only key) does not reach `NodeBaseData`, so a restored
+ *  graph dispatches nothing from graph text. That silent-ignore is the
+ *  declared load half of SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR; the pin that
+ *  goes red if a carriage ever lands without amending the declaration is
+ *  `tests/unit/serialized-doc-structure-only.test.ts` SD-3. */
 function parseNodeState(v: unknown): SeededNode {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('NodeSchema-shape-mismatch')
   const o = v as Record<string, unknown>
