@@ -14,7 +14,7 @@ or `docs/defects.md` (or the specs) and is removed here.
 preserved; unrepresentable values warn + `''`, never throw; the LAYER may keep the raw object with state
 truth = text; the patch is **`0.6.2` — TAGGED, PUBLISH OWED** — `package.json` is `0.6.2`, the release
 commit is tagged `v0.6.2`, and the `docs/releases.md` row exists with its registry cells reading
-NOT PUBLISHED — npm `E401` on 2026-12-01). **THE HOME IS NOW `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`** — this section is a
+NOT PUBLISHED — npm `EOTP`, not auth — `npm whoami` is GREEN and the account is `two-factor auth: auth-and-writes`, so a write needs `--otp` or an **Automation** token, 2026-12-01). **THE HOME IS NOW `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`** — this section is a
 pointer only; the six answers above ARE that row's recorded inputs. Contract, red set (R1–R17, 25 cases,
 green — the landing-review closure added R15a–d/R16a/R17a–b), the re-pointed `journal-undo` 4b case and
 the trio: `docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" + §"LANDING-REVIEW CLOSURE";
@@ -41,7 +41,7 @@ defect row FIXED in `docs/defects.md`.
   bump (`package.json` = `0.6.2`, lockfile too), the release commit, the annotated tag `v0.6.2` and the
   `docs/releases.md` row (tag object, full 40-char commit, commit date, contents by reference) all landed
   in the 2026-12-01 release pass. **OWED: `npm publish` from the tagged release commit**, per AGENTS.md
-  item 12's landing duty — blocked only on npm auth (`npm whoami` → `E401` on 2026-12-01; the publish was
+  item 12's landing duty — blocked only on npm auth (`npm whoami` → `EOTP` on 2026-12-01 — auth is GREEN; the account is `two-factor auth: auth-and-writes`, so a write needs `--otp` or an **Automation** token; the publish was
   deliberately NOT run). The docs say **"TAGGED, PUBLISH OWED"** everywhere and must not say "shipped"
   until the registry row reads PUBLISHED.
 - **The AGENTS.md item-10 blind-test loop** — this is a **behaviour change** (a managed `css.style` object
