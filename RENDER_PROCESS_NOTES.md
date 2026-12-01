@@ -1812,8 +1812,9 @@ list (specs + skill + summary + migration citations) is recorded there.
   `docs/defects.md` (`CSS-STYLE-OBJECT-STATE-BOUNDARY`, plus the closure's
   `CSS-STYLE-EMIT-FALLBACK-UNNORMALISED` and `LEGACY-CSSVALUE-THROW-UNCONTAINED`)
   and the PARKED `CSS-STYLE-MODE-APPEND` (`docs/pending.md`). Version class
-  `X.X.Y` → **targeted for `0.6.2`** (NOT released: `package.json` is `0.6.1`,
-  no releases row).
+  `X.X.Y` → **cut as `0.6.2` (TAGGED, PUBLISH OWED: `package.json` is `0.6.2`,
+  the release commit is tagged `v0.6.2`, the `docs/releases.md` row exists and its
+  registry cells read NOT PUBLISHED — `npm whoami` returned `E401` on 2026-12-01).**
 - **DECIDED (landing-review closure, 2026-12-01):** the class of un-normalised
   payload fallbacks is CLOSED — the emit-side arms `render-helpers.ts:983`
   (def-ROOT), `:1077` (def-CHILD), `:1131` (nested seam `'type'`), `:1384`

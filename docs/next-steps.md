@@ -8,7 +8,7 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
-## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented, targeted for `0.6.2`; landing-review findings closed; R-c is the only residual)
+## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — TAGGED, PUBLISH OWED; landing-review findings closed; R-c is the only residual)
 
 > **The report** (`Provident-Electron/…/an51-ssr-css-style-object-handoff-2026-12-01.md`) is CONFIRMED on
 > the symptom and WRONG on the scope: a managed `css.style` OBJECT answers `applied` and renders nothing —
@@ -22,8 +22,9 @@ to pick up next.
 > needs two arms — SSR has no `css:style` branch), `(c)` refuse-only **REJECT as the fix**. **Ship `(d)`**:
 > ONE total helper (`src/core/style.ts`) applied at `Node.compileLocal`'s css merge (the sole writer of
 > `pass1`) + the emit payload arms, with `parseStyle` preserving `--x`.
-> **IMPLEMENTED — the `(d)` contract (targeted for `0.6.2`; `package.json` is `0.6.1` and no releases
-> row exists yet)** (`docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
+> **IMPLEMENTED — the `(d)` contract (cut as `0.6.2`; TAGGED, PUBLISH OWED — `package.json` is `0.6.2`,
+> the release commit is tagged `v0.6.2`, and the `docs/releases.md` row's registry cells read NOT
+> PUBLISHED — `npm whoami` returned `E401` on 2026-12-01)** (`docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
 > §"LANDING-REVIEW CLOSURE"; decision `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`; defect rows FIXED).
 > The six owner questions were answered by the recorded defaults (normalise; `{}` hidden; `--x` in-domain;
 > warn + `''`; the LAYER may keep the object; `0.6.2` patch). **Sites:** new leaf `src/core/style.ts`

@@ -7,13 +7,14 @@ specified but not implemented, and speculative proposals (design constraints
 recorded, no commitment). When an item lands, it moves to `docs/decisions.md`
 or `docs/defects.md` (or the specs) and is removed here.
 
-## ✎ RESOLVED 2026-12-01 — `AN-51` shape `(d)`: the `css.style` state boundary implemented, targeted for `0.6.2`
+## ✎ RESOLVED 2026-12-01 — `AN-51` shape `(d)`: the `css.style` state boundary implemented; cut as `0.6.2` (TAGGED, PUBLISH OWED)
 
 **The six gate questions are ANSWERED by the owner's recorded defaults** and the implementation landed
 (declared domain normalised at the state boundary; `{}` → `''`, EMPTY-OWNER-harmonised; `--x` in-domain and
 preserved; unrepresentable values warn + `''`, never throw; the LAYER may keep the raw object with state
-truth = text; the patch is **targeted for `0.6.2`** — `package.json` is `0.6.1` and no releases row
-exists yet). **THE HOME IS NOW `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`** — this section is a
+truth = text; the patch is **`0.6.2` — TAGGED, PUBLISH OWED** — `package.json` is `0.6.2`, the release
+commit is tagged `v0.6.2`, and the `docs/releases.md` row exists with its registry cells reading
+NOT PUBLISHED — npm `E401` on 2026-12-01). **THE HOME IS NOW `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`** — this section is a
 pointer only; the six answers above ARE that row's recorded inputs. Contract, red set (R1–R17, 25 cases,
 green — the landing-review closure added R15a–d/R16a/R17a–b), the re-pointed `journal-undo` 4b case and
 the trio: `docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" + §"LANDING-REVIEW CLOSURE";
@@ -36,9 +37,13 @@ defect row FIXED in `docs/defects.md`.
 
 **OWED, NOT STARTED (owner items — the code fix is complete; these are deliberately not done here):**
 
-- **`0.6.2` release cut** — the version bump (`package.json` still `0.6.1`) + the `docs/releases.md` row
-  (tag, full 40-char commit, commit date, contents by reference) + the publish, per AGENTS.md item 12's
-  landing duty. The docs say **targeted for `0.6.2`** everywhere and must not say "shipped" until it is.
+- **`0.6.2` PUBLISH — the only remaining part of the cut (repo side is DONE 2026-12-01).** The version
+  bump (`package.json` = `0.6.2`, lockfile too), the release commit, the annotated tag `v0.6.2` and the
+  `docs/releases.md` row (tag object, full 40-char commit, commit date, contents by reference) all landed
+  in the 2026-12-01 release pass. **OWED: `npm publish` from the tagged release commit**, per AGENTS.md
+  item 12's landing duty — blocked only on npm auth (`npm whoami` → `E401` on 2026-12-01; the publish was
+  deliberately NOT run). The docs say **"TAGGED, PUBLISH OWED"** everywhere and must not say "shipped"
+  until the registry row reads PUBLISHED.
 - **The AGENTS.md item-10 blind-test loop** — this is a **behaviour change** (a managed `css.style` object
   write now renders instead of silently doing nothing), so the loop applies. It must run on **Mimo-2.5**
   (lighter model) and the sub-agent delegation exposes no model override, so the loop is **PAUSED pending

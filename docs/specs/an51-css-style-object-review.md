@@ -7,14 +7,16 @@ total shared helper — satisfies the report's own acceptance criterion, keeps t
 adapter contract (`docs/specs/adapters.md:221`/`:395`), and is the only candidate that fixes the
 CLASS rather than the reported instance.
 
-**✎ STATUS UPDATE 2026-12-01 — IMPLEMENTED, TARGETED FOR `0.6.2` (`X.X.Y`) — NOT YET RELEASED.**
+**✎ STATUS UPDATE 2026-12-01 — IMPLEMENTED; IN `0.6.2` (TAGGED, PUBLISH OWED) (`X.X.Y`).**
 The verdict below stands unchanged; the `(d)` contract in §5 shipped as recorded (the sites, the red set
 and the residuals are in the **`## ✎ LANDED 2026-12-01`** block at the END of this file, and the
 independent landing review's findings are closed in the **`## ✎ LANDING-REVIEW CLOSURE`** block after
 it). Read those blocks for what the engine now does; §§1–11 are the gate record that produced it.
-**Version honesty:** `package.json` is `0.6.1`, and `docs/releases.md` has **no 0.6.2 row** (0.6.1
-itself is `PREPARED — NOT tagged`), so this work is **targeted for `0.6.2`** until a release pass cuts
-that version. Do not read any "shipped" wording in the historical blocks as a published fact.
+**Version honesty (updated at the 2026-12-01 release cut):** `package.json` is `0.6.2`, the release
+commit is tagged **`v0.6.2`**, and `docs/releases.md` carries the 0.6.2 row — but the version is
+**TAGGED, NOT PUBLISHED: the publish is OWED** (the maintainer's npm session is dead — `npm whoami`
+returned `E401` on 2026-12-01). Do not read any "shipped"/"released" wording in the historical blocks
+as a published fact until the row's registry cells say PUBLISHED.
 
 **Gate run:** AGENTS.md item 9, three sequential read-only sub-agents (validity → critique →
 change-analysis), 2026-12-01. **Proposal under review:**
@@ -188,7 +190,7 @@ retraction is recorded here and in the defect row — never slipped in.**
 
 ## 8. Semver
 
-**Patch (`X.X.Y` — targeted for `0.6.2`) plus ONE decision row.** Nothing published is retracted:
+**Patch (`X.X.Y` — cut as `0.6.2`; TAGGED, PUBLISH OWED) plus ONE decision row.** Nothing published is retracted:
 `translate.md:660` already declares the compiled state holds the serialized form, so a managed
 object write landing an object was always a contract violation, and `getNodeView` is unchanged.
 The `{}`→hidden move takes a broken case onto the authored behaviour. The only new vocabulary is
@@ -244,11 +246,12 @@ rewritten as a TESTED boundary pin + a new FRG row (`FRG-H30`) for the escaped-J
 
 ---
 
-## ✎ LANDED 2026-12-01 — `(d)` implemented, TARGETED FOR `provident-ssr@0.6.2` (`X.X.Y` patch)
+## ✎ LANDED 2026-12-01 — `(d)` implemented; cut as `provident-ssr@0.6.2` (`X.X.Y` patch) — TAGGED, PUBLISH OWED
 
-> **Version status:** `package.json` is `0.6.1`; `docs/releases.md` has no 0.6.2 row (0.6.1 is
-> `PREPARED — NOT tagged`). This block records what the TREE does; the version row is cut by the
-> release pass (AGENTS.md item 12), never by this spec.
+> **Version status (2026-12-01 release cut):** `package.json` is `0.6.2` and `docs/releases.md` carries
+> the 0.6.2 row with the tag, the release commit and the date. The version is **TAGGED, NOT PUBLISHED —
+> the publish is OWED** (npm auth dead: `npm whoami` → `E401` on 2026-12-01). This block records what the
+> TREE does; the registry cells are the owner's landing duty (AGENTS.md item 12).
 
 **The §5 contract is implemented as recorded.** `node.css.style` (hence `CompiledState.css.style`) is now
 always CSS text (or absent); translate is one **early** writer, not the only normaliser. The
@@ -433,9 +436,10 @@ capital); the `-x` corruption came from the READ side (`camelKey('--x')` → `'X
 
 ### L3 — version wording
 
-All "LANDED in / SHIPPED 0.6.2" wording now reads **targeted for `0.6.2`** until a release pass cuts
-it (`package.json` is `0.6.1`; `docs/releases.md` has no 0.6.2 row). `package.json` was NOT bumped
-and no releases row was added.
+All "LANDED in / SHIPPED 0.6.2" wording was held at **targeted for `0.6.2`** until a release pass cut
+it; **the 2026-12-01 release pass cut it** — `package.json` is `0.6.2`, the release commit is tagged
+`v0.6.2`, and the `docs/releases.md` row exists. The version is **TAGGED, NOT PUBLISHED: the publish is
+OWED** (`npm whoami` → `E401` on 2026-12-01), so no wording here claims "shipped".
 
 ### Observation (recorded, NOT fixed) — the growth guard's headroom is thinning
 
