@@ -1814,7 +1814,7 @@ list (specs + skill + summary + migration citations) is recorded there.
   and the PARKED `CSS-STYLE-MODE-APPEND` (`docs/pending.md`). Version class
   `X.X.Y` → **cut as `0.6.2` (TAGGED, PUBLISH OWED: `package.json` is `0.6.2`,
   the release commit is tagged `v0.6.2`, the `docs/releases.md` row exists and its
-  registry cells read NOT PUBLISHED — `npm whoami` returned `E401` on 2026-12-01).**
+  registry cells read NOT PUBLISHED — the publish stopped at `EOTP` (2FA auth-and-writes; `npm whoami` is green) on 2026-12-01).**
 - **DECIDED (landing-review closure, 2026-12-01):** the class of un-normalised
   payload fallbacks is CLOSED — the emit-side arms `render-helpers.ts:983`
   (def-ROOT), `:1077` (def-CHILD), `:1131` (nested seam `'type'`), `:1384`

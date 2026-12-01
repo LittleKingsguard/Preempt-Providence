@@ -15,7 +15,7 @@ it). Read those blocks for what the engine now does; §§1–11 are the gate rec
 **Version honesty (updated at the 2026-12-01 release cut):** `package.json` is `0.6.2`, the release
 commit is tagged **`v0.6.2`**, and `docs/releases.md` carries the 0.6.2 row — but the version is
 **TAGGED, NOT PUBLISHED: the publish is OWED** (the maintainer's npm session is dead — `npm whoami`
-returned `E401` on 2026-12-01). Do not read any "shipped"/"released" wording in the historical blocks
+stopped at `EOTP` (write-2FA) on 2026-12-01). Do not read any "shipped"/"released" wording in the historical blocks
 as a published fact until the row's registry cells say PUBLISHED.
 
 **Gate run:** AGENTS.md item 9, three sequential read-only sub-agents (validity → critique →
@@ -250,7 +250,7 @@ rewritten as a TESTED boundary pin + a new FRG row (`FRG-H30`) for the escaped-J
 
 > **Version status (2026-12-01 release cut):** `package.json` is `0.6.2` and `docs/releases.md` carries
 > the 0.6.2 row with the tag, the release commit and the date. The version is **TAGGED, NOT PUBLISHED —
-> the publish is OWED** (npm auth dead: `npm whoami` → `E401` on 2026-12-01). This block records what the
+> the publish is OWED** (auth is GREEN; the publish stopped at `EOTP` (2FA auth-and-writes) on 2026-12-01). This block records what the
 > TREE does; the registry cells are the owner's landing duty (AGENTS.md item 12).
 
 **The §5 contract is implemented as recorded.** `node.css.style` (hence `CompiledState.css.style`) is now
@@ -439,7 +439,7 @@ capital); the `-x` corruption came from the READ side (`camelKey('--x')` → `'X
 All "LANDED in / SHIPPED 0.6.2" wording was held at **targeted for `0.6.2`** until a release pass cut
 it; **the 2026-12-01 release pass cut it** — `package.json` is `0.6.2`, the release commit is tagged
 `v0.6.2`, and the `docs/releases.md` row exists. The version is **TAGGED, NOT PUBLISHED: the publish is
-OWED** (`npm whoami` → `E401` on 2026-12-01), so no wording here claims "shipped".
+OWED** (`npm publish` → `EOTP` on 2026-12-01), so no wording here claims "shipped".
 
 ### Observation (recorded, NOT fixed) — the growth guard's headroom is thinning
 
