@@ -52,6 +52,18 @@ defect row FIXED in `docs/defects.md`.
   `docs/skills/designing-pages.md` alone, to confirm the shipped rule ("either spelling, and the same") is
   authorable from the documentation.
 
+**OBSERVATION (2026-12-01, recorded here because the owning bound is an owner ruling — nothing was
+changed):** the `runtime-fork-growth-guard` can **false-trip under host load**. During the 0.6.2
+repo-side cut, the same tagged tree produced `pass2-ratio 12.77×` (smoke exit 1) and, within a minute
+at lower load, `7.91×` (exit 0); the earlier landing runs read 8.10×, 8.78×, 8.87×, 8.91×. In the
+failing run BOTH operands inflated in absolute terms (d10 total 899 ms, d12 total 8799 ms) — the
+signature is host load (electron at 72-121% CPU on 6 cores), not a code change. With a measured honest
+envelope of 6.07-7.70× and a 10× bound, the guard's real headroom is ~1.2-1.3×, so a loaded CI host can
+trip it spuriously (the same load-sensitivity class as `ORD-P1`). **Owner decision owed:** keep the
+bound (and accept occasional false trips), raise it, or make the guard load-insensitive (e.g. measure
+only on an idle host, or take the best of N runs). `docs/decisions.md` `RUNTIME-FORK-GROWTH-GUARD` is
+untouched by this note.
+
 ## HANDOVER STATE (2026-08-24) — the 0.2.0 batch
 
 The authoritative plan + ALL user rulings live in
