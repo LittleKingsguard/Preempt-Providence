@@ -18,6 +18,10 @@ import type {
 import { SingleParentError } from './errors.js'
 import { Link } from './link.js'
 import { MAX_COMPILE_DEPTH } from './constants.js'
+// AN-51 §5.4 — the css.style normaliser lives in the LEAF `style.ts` (no
+// imports), so this edge adds no cycle: node.ts must never import translate.js
+// (which imports node.js).
+import { normalizeStyleValue } from './style.js'
 import { registerNode, scheduleSweep, markPending, resolveNodeRef, defPrototypesFor, defRootPrototypeFor, mintedByOrigin, unregisterMinted, handlerDef, compileHandlerBody, scopeOf } from './registry.js'
 import type { GraphScope } from './registry.js'
 import { resolveArms, resolvePathTargets, providerValueFor, providerValueFromLink, hookWriteGuard } from './resolve.js'
@@ -1126,6 +1130,16 @@ export class Node {
               : {}),
         }
       }
+    }
+    // AN-51 §5.1/§5.2 — the css STATE boundary: `node.css.style` (hence
+    // `CompiledState.css.style`) is ALWAYS CSS text or absent. compileLocal is
+    // the SOLE writer of `pass1`, so this ONE site covers every writer: the
+    // constructor seed, addLayer, applySlice, layer-apply/rows-mint, clone
+    // (which pushes layers directly), removeLayer and every loadState consumer.
+    // A string is untouched (idempotent); a plain object serialises; an
+    // unrepresentable value lands '' + a named warn, NEVER a throw (gate §5.3).
+    if (css.style !== undefined && typeof css.style !== 'string') {
+      css.style = normalizeStyleValue(css.style, this.id)
     }
     this.pass1 = { type, props, css, content, handlers: handlers ?? [], derived }
     this.ensureAutoIds()

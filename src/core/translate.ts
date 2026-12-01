@@ -246,81 +246,12 @@ const LEGACY_LIFECYCLE_EVENTS: ReadonlySet<string> = new Set([
  *  excluded (no mapping), guarded at translate with `handler-phase-unknown`. */
 const LEGACY_HANDLER_PHASES: ReadonlySet<string> = new Set(['before-compile', 'after-compile', 'after-render'])
 
-/** D3/F8 — camelCase key → kebab-case; vendor-prefixed heads get the leading
- *  dash (`WebkitTransform` → `-webkit-transform`, `msTransition` →
- *  `-ms-transition`). Exported for the emit-side cssDef rule serializer
- *  (render-helpers) — one canonical kebab implementation. */
-export function kebabKey(key: string): string {
-  const dashed = key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
-  return dashed.startsWith('ms-') && key.startsWith('ms') ? `-${dashed}` : dashed
-}
-
-/** D3/F8 (reverse half) — kebab-case key back to the camelCase object key;
- *  a vendor-prefixed key (leading dash) capitalizes its first segment too
- *  (`-webkit-transform` → `WebkitTransform`). */
-function camelKey(key: string): string {
-  const parts = key.split('-').filter((p) => p.length > 0)
-  if (parts.length === 0) return ''
-  const start = key.startsWith('-') ? 1 : 0
-  let out = parts[0]!
-  for (let i = 1; i < parts.length; i++) {
-    out += parts[i]![0]!.toUpperCase() + parts[i]!.slice(1)
-  }
-  if (start === 1) out = out[0]!.toUpperCase() + out.slice(1)
-  return out
-}
-
-/** D3/F8 — serialize a `Record<string,string>` style OBJECT into the
- *  kebab-case `k: v;` CSS string the adapters/parser can interpret. The empty
- *  object serializes to `''`. Exported for the emit/ops units to reuse — the
- *  adapters never see the raw object. */
-export function serializeStyle(style: Record<string, unknown>): string {
-  const parts: string[] = []
-  for (const [key, value] of Object.entries(style)) {
-    parts.push(`${kebabKey(key)}: ${String(value)};`)
-  }
-  return parts.join(' ')
-}
-
-/** D3/F7 — parse a serialized style STRING back to the object; `;` splits
- *  entries EXCEPT inside `url(...)`; each entry splits on the FIRST `:` so
- *  values containing `:` survive. */
-export function parseStyle(str: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  const parts: string[] = []
-  let buf = ''
-  let urlDepth = 0
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i]!
-    if (urlDepth === 0) {
-      if (str.startsWith('url(', i)) {
-        urlDepth = 1
-        buf += 'url('
-        i += 3
-        continue
-      }
-      if (ch === ';') {
-        parts.push(buf)
-        buf = ''
-        continue
-      }
-    } else if (ch === '(') {
-      urlDepth++
-    } else if (ch === ')') {
-      urlDepth--
-    }
-    buf += ch
-  }
-  if (buf.trim() !== '') parts.push(buf)
-  for (const part of parts) {
-    const idx = part.indexOf(':')
-    if (idx <= 0) continue
-    const key = camelKey(part.slice(0, idx).trim())
-    if (key.length === 0) continue
-    out[key] = part.slice(idx + 1).trim()
-  }
-  return out
-}
+// AN-51 §5.4 — the three style helpers MOVED to the leaf `style.ts` (so
+// `node.ts` can normalise `css.style` without adding an edge to the
+// node → legacy-handlers → translate → node value cycle). Re-exported here so
+// every internal importer and the public surface (`index.ts:10`) is unchanged.
+import { serializeStyle, parseStyle } from './style.js'
+export { kebabKey, serializeStyle, parseStyle } from './style.js'
 
 /** BARE-TEXT-EMIT — true when `bodyRuns` is present AND a valid array of
  *  `{text}` / `{child}` runs (the same check baseFrom uses to accept it); a

@@ -8,6 +8,48 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
+## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented, targeted for `0.6.2`; landing-review findings closed; R-c is the only residual)
+
+> **The report** (`Provident-Electron/…/an51-ssr-css-style-object-handoff-2026-12-01.md`) is CONFIRMED on
+> the symptom and WRONG on the scope: a managed `css.style` OBJECT answers `applied` and renders nothing —
+> and so does an object from `new Node`, `clone`, `loadState`, `layer-apply`/`rows-mint` and the seam
+> `'type'` arm, because at `0.6.1` **translate was the only normaliser**. Measured at gate time on `0.6.1` @ `7b04f3e`: raw
+> object on the compiled state, JSON into `cssText`, escaped JSON into the SSR attribute, and the style
+> silently DROPPED by `serializeNode` (`serialize.ts:125`).
+> **Gate verdict** (`docs/specs/an51-css-style-object-review.md`, item 9, three read-only passes):
+> `(a)` serialise-in-`applySlice` **REJECT as written** (misses four writers; adds an escaping TypeError
+> on the managed channel), `(b)` adapter **REJECT** (contradicts `adapters.md:221`/`translate.md:276`;
+> needs two arms — SSR has no `css:style` branch), `(c)` refuse-only **REJECT as the fix**. **Ship `(d)`**:
+> ONE total helper (`src/core/style.ts`) applied at `Node.compileLocal`'s css merge (the sole writer of
+> `pass1`) + the emit payload arms, with `parseStyle` preserving `--x`.
+> **IMPLEMENTED — the `(d)` contract (targeted for `0.6.2`; `package.json` is `0.6.1` and no releases
+> row exists yet)** (`docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
+> §"LANDING-REVIEW CLOSURE"; decision `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`; defect rows FIXED).
+> The six owner questions were answered by the recorded defaults (normalise; `{}` hidden; `--x` in-domain;
+> warn + `''`; the LAYER may keep the object; `0.6.2` patch). **Sites:** new leaf `src/core/style.ts`
+> (`normalizeStyleValue`, `kebabKey`/`serializeStyle`/`parseStyle` moved with re-exports), the single
+> enforcement point `src/core/node.ts:1141-1143` (`compileLocal`'s css merge), the FIVE emit payload
+> fallbacks (`render-helpers.ts:983`/`:1077`/`:1131`/`:1384`/`:1485`), `--x` preservation in
+> `parseStyle`/`kebabKey`, and the DELETED legacy pre-serialisers (`legacy-handlers.ts` `cssValue` +
+> `nodeDataFrom`'s style write). **No secondary normaliser remains.**
+> **RED SET GREEN:** `tests/unit/css-style-boundary.test.ts` **R1–R17 (25 cases)**; the landing-review
+> closure added R15a–d (emit payload fallbacks + the nested seam arm), R16a (warn dedup + offending key)
+> and R17a/b (throwing-accessor containment; NodeView children payload).
+> **TRIO (closure):** build + typecheck clean, phase A **1538 passed / 9 skipped (94 files)** + phase B
+> **14/14**, and `npm run demo:smoke` **SMOKE OK** with the growth guard at pass2-ratio **8.91× vs 10×**
+> (margin 1.12×; the retired cross-family tripwire prints 12.20× INFORMATIONAL). **RECORDED TEST
+> RETRACTION (never weakened):** `tests/unit/journal-undo.test.ts` **4b** (`:102-124`) was re-pointed from
+> the object landing to `root.css.style === 'color: blue;'` / undo `'color: red;'`, **and** an added
+> `getNodeView(...).css.style` assertion keeps the read-side object contract covered.
+> **RESIDUALS:** **R-a** `CSS-STYLE-EMIT-FALLBACK-UNNORMALISED` — **FIXED** (the class was THREE
+> fallbacks; all five arms normalise); **R-b** `LEGACY-CSSVALUE-THROW-UNCONTAINED` — **FIXED BY
+> DELETION** (`cssValue` gone; trigger corrected to a throwing accessor); **R-c** `CSS-STYLE-MODE-APPEND`
+> (PARKED `docs/pending.md`) — `mode` is ignored for every `css.<key>` (`node.ts:1644-1646`). **The
+> downstream's string workaround is lawful and needs no change on its side.**
+> **✎ OBSERVATION (recorded, not acted on):** the growth guard reads **8.78×/8.96×** (reviewer) and
+> **8.87×/8.91×** (this pass) against its 10× bound — headroom ≈1.1-1.12×, below the ≈1.3× its rationale
+> cites; the owning rows carry it (`docs/defects.md` `RUNTIME-FORK-PASS2-RATIO`).
+
 ## ✎ LANDED 2026-11-30 — `AN-2` / `SERIALIZED-DOC-CARRIES-NO-BEHAVIOUR` (answer-by-declaration; no engine byte)
 
 > The downstream `modularity` handoff (`AN-2`) asked the owner to declare what a node's behaviour
@@ -19,7 +61,7 @@ to pick up next.
 > `Q4` (`docs/pending.md`), unchanged. Landed: `src/core/serialize.ts` docblocks (→
 > `dist/core/serialize.d.ts`), `README.md`, `docs/specs/serialize.md` §1/§4, `docs/specs/translate.md`
 > TR-H4, `docs/skills/designing-pages.md` §8/§11, pin `tests/unit/serialized-doc-structure-only.test.ts`
-> SD-1…SD-5. **Not a defect; no tracker row in `defects.md`.** Version bumped to **`0.6.1`** in the release-prep pass (`docs/releases.md` 0.6.1 line + `docs/decisions.md` `RELEASE-0.6.1`); tag/release-commit/publish are the cut.
+> SD-1…SD-5. **Not a defect; no tracker row in `defects.md`.** Version bumped to **`0.6.1`** in the release-prep pass (`docs/releases.md` 0.6.1 line + `docs/decisions.md` `RELEASE-0.6.1`). **✎ PROVENANCE REPAIRED 2026-12-01:** 0.6.1 is **PUBLISHED and registry-verified** (`latest`, shasum `017b04ec…`, publish `2026-11-30T19:18:55.788Z`); the release commit is `7b04f3e4…` and the **missing `v0.6.1` tag object was RECONSTRUCTED** (the recorded provenance carried no tag in this clone or on `origin`) — tag object `bff85772…`, see `docs/releases.md` (both sections).
 
 ## ✎✎ LANDED 2026-11-23 — `CONDENSE-CENSUS-NO-DEDUPE` (the queue head and the release gate; its brief is kept below as the record)
 

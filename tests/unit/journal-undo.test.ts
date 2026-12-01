@@ -10,6 +10,7 @@ import { EventBridge } from '../../src/core/events.js'
 import { createLinkHub, translateLegacy } from '../../src/core/translate.js'
 import { makeRoot, makeNode, childOf } from '../helpers/fixtures.js'
 import { resolveNodeRef } from '../../src/core/registry.js'
+import { getNodeView } from '../../src/core/legacy-handlers.js'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -98,7 +99,7 @@ describe('DEFECT-JOURNAL-UNDO — state-slice undo via journaled sliceLayers', (
     expect(root.props.items).toEqual(['a'])
   })
 
-  it('4b. css undo — css.color replace, undo() → authored', async () => {
+  it('4b. css undo — css.style replace, undo() → authored', async () => {
     const sup = makeSupervisor()
     const root = makeRoot({ type: 'app', css: { style: { color: 'red' } } })
     sup.registerNode(root)
@@ -108,11 +109,18 @@ describe('DEFECT-JOURNAL-UNDO — state-slice undo via journaled sliceLayers', (
       node: root,
       mutation: [{ targetProp: 'css.style', mode: 'replace', value: { color: 'blue' } }],
     })
-    expect((root.css.style as Record<string, string> | undefined)?.color).toBe('blue')
+    // AN-51 (docs/specs/an51-css-style-object-review.md §7): `css.style` is
+    // CSS TEXT on the state boundary — an object write normalises. The old
+    // assertion pinned the object landing (the behaviour under repair).
+    expect(root.css.style).toBe('color: blue;')
+    // the READ side keeps its object contract (F7 — getNodeView parses back)
+    expect(
+      getNodeView(root, { clientAPI: sup.clientAPI, supervisor: sup, tree: sup.handlerContext.tree }).css.style,
+    ).toEqual({ color: 'blue' })
 
     sup.undo()
     await flushSweep()
-    expect((root.css.style as Record<string, string> | undefined)?.color).toBe('red')
+    expect(root.css.style).toBe('color: red;')
   })
 
   it('4c. type undo — type replace, undo() → authored', async () => {

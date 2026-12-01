@@ -1787,3 +1787,44 @@ list (specs + skill + summary + migration citations) is recorded there.
   red set `tests/e2e/restore-refusal.test.ts` (RR-1 defect, RR-2 control).
   **Trio:** `npm test` phase A 1502/1502 + phase B 14/14, `npm run typecheck`
   clean, `npm run demo:smoke` exit 0 (growth guard inside bound).
+
+### 10.10.x — CSS-STYLE-STATE-BOUNDARY (2026-12-01)
+
+- **DECIDED: `node.css.style` is ALWAYS CSS text, and the css STATE boundary
+  is the single normaliser.** `Node.compileLocal`'s css merge (`src/core/node.ts`,
+  the sole writer of `pass1`) runs the total `normalizeStyleValue` from the
+  leaf `src/core/style.ts`; translate is ONE early writer, not the only one.
+  Every writer crosses the boundary (constructor seed, `addLayer`, `applySlice`,
+  `layer-apply`/`rows-mint`, `clone`, `removeLayer`, every `loadState`
+  consumer). Declared domain: `string | plain object of string|number|boolean`;
+  a string is byte-identical; unrepresentable values (null/array/function/
+  nested/`null`-prototype/throwing `toString`) land `''` + one
+  `css-style-value-invalid` warn naming the node and offending keys, **never a
+  throw**. The slice LAYER may keep the raw object while state holds text;
+  `{}` → `''` is EMPTY-OWNER-harmonised with authored `{}`; `--x` custom
+  properties are preserved (`parseStyle`, added to F7); the adapters stay pure
+  consumers (a raw object there is a contract violation, JSON-baked by
+  `bakeValue`, never normalised).
+- **Encoding:** contract + red set (R1–R17, 25 cases green) + trio + residuals:
+  `docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
+  §"LANDING-REVIEW CLOSURE". Decision row `docs/decisions.md`
+  **`CSS-STYLE-STATE-BOUNDARY`** (D3 EXTENDED); the defect rows FIXED in
+  `docs/defects.md` (`CSS-STYLE-OBJECT-STATE-BOUNDARY`, plus the closure's
+  `CSS-STYLE-EMIT-FALLBACK-UNNORMALISED` and `LEGACY-CSSVALUE-THROW-UNCONTAINED`)
+  and the PARKED `CSS-STYLE-MODE-APPEND` (`docs/pending.md`). Version class
+  `X.X.Y` → **targeted for `0.6.2`** (NOT released: `package.json` is `0.6.1`,
+  no releases row).
+- **DECIDED (landing-review closure, 2026-12-01):** the class of un-normalised
+  payload fallbacks is CLOSED — the emit-side arms `render-helpers.ts:983`
+  (def-ROOT), `:1077` (def-CHILD), `:1131` (nested seam `'type'`), `:1384`
+  (SED-1) and `:1485` (path-emit) all normalise `style`, and the legacy
+  bridge's TWO divergent pre-serialisers (`cssValue`, `nodeDataFrom`'s style
+  write) are DELETED, so `Node.compileLocal` is the ONLY style normaliser.
+  R9's comment/scope is corrected (it pins the TOP-LEVEL `:1384` arm, not the
+  nested `:1131` arm — that one is pinned by R15d); the cost sentence now says
+  `typeof` per NON-STRING style plus a bounded per-compile re-serialisation
+  for object-authored styles (≈+30% on the review's 2000-node × 5-compile
+  probe; no memoisation — an invalidation hazard for in-place layer edits);
+  the "moved VERBATIM" claim is corrected (the `--` guards came with site 5,
+  and `kebabKey('--x')` was already `'--x'` — the `-x` corruption was the READ
+  side `camelKey`).

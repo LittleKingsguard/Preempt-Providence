@@ -3,6 +3,9 @@ import { diffMinimal } from './render.js'
 import type { Anchor, CompiledState, NodeRef } from './types.js'
 import type { Node } from './node.js'
 import { kebabKey } from './translate.js'
+// AN-51 §5.5 — the total `css.style` normaliser for the seam's PAYLOAD
+// fallback (the leaf module — this edge adds no cycle).
+import { normalizeStyleValue } from './style.js'
 import { defPrototypesFor, defRootPrototypeFor, DEFAULT_SCOPE } from './registry.js'
 import type { GraphScope } from './registry.js'
 import { providerValueFromLink } from './resolve.js'
@@ -973,7 +976,11 @@ function emitDefRootElement(
       styles.push(...cssDefRules(v))
       continue
     }
-    cprops[`css:${k}`] = v
+    // AN-51 §5.5 — `rootProto.css` is COMPILED state (already text); the
+    // `def.css` PAYLOAD FALLBACK has not crossed a state boundary, so its style
+    // is normalised through the same helper here (a string is returned
+    // unchanged, making the compiled arm a no-op).
+    cprops[`css:${k}`] = k === 'style' ? normalizeStyleValue(v, rootProto?.id ?? rootWire) : v
   }
   // DEFECT #26 (2026-08-19) — the def-root's real node handlers surface on
   // its element (same contract as emitDefChildTree).
@@ -1062,7 +1069,13 @@ function emitDefChildTree(
   let type = (authSeamed && typeof proto?.type === 'string') ? proto.type : spec.type
   if ((proto?.content !== undefined && authSeamed) || spec.content !== undefined) emitTextProp(cprops, authSeamed ? proto?.content ?? spec.content : spec.content, (proto as { base?: { bodyRuns?: BodyRun[] } } | undefined)?.base?.bodyRuns)
   if (layersSuffix !== undefined) cprops['prop:stress:layers'] = layersSuffix
-  for (const [k, v] of Object.entries(proto?.css ?? spec.css ?? {})) cprops[`css:${k}`] = v
+  for (const [k, v] of Object.entries(proto?.css ?? spec.css ?? {})) {
+    // AN-51 §5.5 — `proto.css` is COMPILED state (already text); the
+    // `spec.css` PAYLOAD FALLBACK (a def child with no minted prototype — e.g.
+    // a foreign/multi-graph scope) is normalised through the same helper (a
+    // string is a no-op).
+    cprops[`css:${k}`] = k === 'style' ? normalizeStyleValue(v, proto?.id ?? wire) : v
+  }
   for (const [k, v] of Object.entries(proto?.props ?? spec.props ?? {})) cprops[`prop:${k}`] = v
   // DEFECT #26 (2026-08-19) — this def child's real node carries the compiled
   // seam-handlers layer; its `on:<event>` props must surface on the def-fill
@@ -1107,8 +1120,15 @@ function emitDefChildTree(
           // SED-1 — the element collapses into the nested def's element
           const css = nestedRoot?.css ?? nested.css ?? {}
           for (const [k, v] of Object.entries(css)) {
-            if (k === 'cssDef') styles.push(...cssDefRules(v))
-            else cprops[`css:${k}`] = v
+            if (k === 'cssDef') {
+              styles.push(...cssDefRules(v))
+              continue
+            }
+            // AN-51 §5.5 — `nestedRoot.css` is COMPILED state (already text),
+            // but the `nested.css` PAYLOAD FALLBACK has not crossed a state
+            // boundary, so its style is normalised through the same helper here
+            // (a string is returned unchanged, so the compiled arm is a no-op).
+            cprops[`css:${k}`] = k === 'style' ? normalizeStyleValue(v, proto?.id ?? wire) : v
           }
           if (typeof nested.type === 'string') type = nested.type
           if (nested.content !== undefined) emitTextProp(cprops, nested.content, (nestedRoot as { base?: { bodyRuns?: BodyRun[] } } | undefined)?.base?.bodyRuns)
@@ -1353,8 +1373,15 @@ const rootWire = `${wire}:0`
         const defCss = defRootProto?.css ?? (def as { css?: Record<string, unknown> }).css
         if (defCss) {
           for (const [k, v] of Object.entries(defCss)) {
-            if (k === 'cssDef') styles.push(...cssDefRules(v))
-            else props[`css:${k}`] = v
+            if (k === 'cssDef') {
+              styles.push(...cssDefRules(v))
+              continue
+            }
+            // AN-51 §5.5 — `defRootProto.css` is COMPILED state (already text);
+            // the `def.css` PAYLOAD FALLBACK has not crossed a state boundary,
+            // so its style is normalised through the same helper (a string is
+            // returned unchanged, making the compiled arm a no-op).
+            props[`css:${k}`] = k === 'style' ? normalizeStyleValue(v, s.nodeId) : v
           }
         }
         // DEFECT #25 (2026-08-19) — the SED-1 collapse is the DEF'S element:
@@ -1450,7 +1477,13 @@ const rootWire = `${wire}:0`
         destroyedWires.add(resolvedWire)
         continue
       }
-      for (const [k, v] of Object.entries(childNode?.css ?? spec.css ?? {})) cprops[`css:${k}`] = v
+      for (const [k, v] of Object.entries(childNode?.css ?? spec.css ?? {})) {
+        // AN-51 §5.5 — `childNode.css` is COMPILED state (already text); the
+        // `spec.css` PAYLOAD FALLBACK (a synthetic def child emitted with no
+        // node map — the documented DFC-F1/F1b raw-state emit) is normalised
+        // through the same helper (a string is a no-op).
+        cprops[`css:${k}`] = k === 'style' ? normalizeStyleValue(v, childNodeId) : v
+      }
       for (const [k, v] of Object.entries(childNode?.props ?? spec.props ?? {})) cprops[`prop:${k}`] = v
       // ENG-BODYRUNS-WIRE-REF-PATHSTATE — the re-typed def child's text consults
       // the child's own base.bodyRuns (interleaves instead of flattening).

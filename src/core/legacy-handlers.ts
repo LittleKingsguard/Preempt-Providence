@@ -10,7 +10,7 @@
 //   - the adapter-internal QueryUtils (decision 5, review §6).
 // The engine's dispatch surface is untouched — the wrapper is installed at
 // materialize/translate and the context factory runs at dispatch.
-import { parseStyle, serializeStyle } from './translate.js'
+import { parseStyle } from './translate.js'
 import { getTranslateUserData } from './registry.js'
 import type { Node } from './node.js'
 import type { Supervisor } from './supervisor.js'
@@ -135,17 +135,15 @@ function componentsOf(node: Node, side: 'target' | 'source'): Map<string, { refe
   return map
 }
 
-/** §5.5/D3 — a style OBJECT write serializes back to the kebab-case CSS
- *  string before the slice (the adapters never see the raw object). */
-function cssValue(key: string, value: unknown): unknown {
-  if (key === 'style' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return serializeStyle(value as Record<string, unknown>)
-  }
-  return value
-}
-
 /** The state-key half of receiveNextState: type / content / props.* / css.* /
- *  handlers → one LayerMutationList (children is never a state key). */
+ *  handlers → one LayerMutationList (children is never a state key).
+ *  AN-51 (2026-12-01) — `css.style` is a PASS-THROUGH here: the css STATE
+ *  boundary (`Node.compileLocal` → `normalizeStyleValue`) is the ONE
+ *  normaliser, so a raw object may ride the slice layer and is serialised when
+ *  the state compiles. (Before the landing this site called `serializeStyle`
+ *  directly, making it a second, divergent normaliser: silent `''` where the
+ *  boundary warns, and a throwing-accessor TypeError ESCAPING
+ *  `receiveNextState` before state landed.) */
 function mutationFrom(payload: Record<string, unknown>): LayerMutationList {
   const mutation: LayerMutationList = []
   if (payload.type !== undefined) mutation.push({ targetProp: 'type', mode: 'replace', value: payload.type })
@@ -157,7 +155,7 @@ function mutationFrom(payload: Record<string, unknown>): LayerMutationList {
   }
   if (payload.css !== undefined && typeof payload.css === 'object' && payload.css !== null && !Array.isArray(payload.css)) {
     for (const [key, value] of Object.entries(payload.css)) {
-      mutation.push({ targetProp: `css.${key}`, mode: 'replaceAll', value: cssValue(key, value) })
+      mutation.push({ targetProp: `css.${key}`, mode: 'replaceAll', value })
     }
   }
   if (payload.handlers !== undefined) mutation.push({ targetProp: 'handlers', mode: 'replace', value: payload.handlers })
@@ -166,13 +164,15 @@ function mutationFrom(payload: Record<string, unknown>): LayerMutationList {
 
 /** A children-payload entry coerced to NodeData: a NodeView entry (the
  *  corpus spreads `container.children` views into the payload) serializes to
- *  its data shape with the style re-serialized (D3); plain objects pass
- *  through untouched. */
+ *  its data shape; plain objects pass through untouched. The css rides AS
+ *  READ — see the AN-51 note in the body. */
 function nodeDataFrom(entry: unknown): Record<string, unknown> {
   if (entry instanceof NodeViewImpl) {
-    const css: Record<string, unknown> = { ...entry.css }
-    if (typeof css.style === 'object' && css.style !== null) css.style = serializeStyle(css.style as Record<string, unknown>)
-    return { type: entry.type, content: entry.content, props: { ...entry.props }, css }
+    // AN-51 (2026-12-01) — pass the css through AS READ (the NodeView's
+    // `css.style` is the F7 OBJECT): the `layer-apply` mint constructs a
+    // `Node`, so `Node.compileLocal`'s state boundary is the ONE normaliser.
+    // The old pre-serialisation here was a second, divergent normaliser.
+    return { type: entry.type, content: entry.content, props: { ...entry.props }, css: { ...entry.css } }
   }
   return entry as Record<string, unknown>
 }
