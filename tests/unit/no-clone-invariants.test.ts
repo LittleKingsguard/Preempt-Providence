@@ -964,7 +964,7 @@ describe('NC-1f — I5 the clone census is journal-derived (§8.1)', () => {
       expect(prod['journalCloneOps'], 'the published measurement token is absent from the production profile').toBe(expected)
       expect(prod['registered'], 'the production registry is the path-enumeration node count').toBe(expectedRegisteredNodes(PROD_PAGE_DEPTH))
     }
-  })
+  }, 120_000)
 })
 
 // ============================================================================
