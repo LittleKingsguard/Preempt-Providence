@@ -7,7 +7,7 @@ total shared helper — satisfies the report's own acceptance criterion, keeps t
 adapter contract (`docs/specs/adapters.md:221`/`:395`), and is the only candidate that fixes the
 CLASS rather than the reported instance.
 
-**✎ STATUS UPDATE 2026-12-01 — IMPLEMENTED; IN `0.6.2` (TAGGED, PUBLISH OWED) (`X.X.Y`).**
+**✎ STATUS UPDATE 2026-12-01 — IMPLEMENTED; IN `0.6.2` (TAGGED, PUBLISH OWED) (`X.X.Y`). ✎ 2026-12-06: the 0.6.2 publish is SUPERSEDED BY 0.7.0, which carries this payload; the `v0.6.2` tag remains.**
 The verdict below stands unchanged; the `(d)` contract in §5 shipped as recorded (the sites, the red set
 and the residuals are in the **`## ✎ LANDED 2026-12-01`** block at the END of this file, and the
 independent landing review's findings are closed in the **`## ✎ LANDING-REVIEW CLOSURE`** block after

@@ -17,10 +17,10 @@ import type { HandlerContext, HandlerPhase, HandlerResult } from './handlers.js'
 import { unregisterContentNode, registerContentNode, resolveNodeRef, evictDestroyedNode, onNodeFinalized, markCascadeExplicit, mintedByOrigin, drainPendingDestroy, defRootPrototypeEntries, defPrototypeEntries, scopeOf } from './registry.js'
 import type { GraphScope } from './registry.js'
 import { placementChangeIrrelevant, activePlacementOf, hookWriteGuard } from './resolve.js'
-import { placementAttach, derivePlacementTrigger, detachNodeSafe, layerApply, rowsMint, rowsClear } from './ops.js'
+import { placementAttach, derivePlacementTrigger, detachNodeSafe, layerApply, rowsMint, rowsClear, bindComponent } from './ops.js'
 import { serializeSlice, loadState, reRegisterDefPrototypes } from './serialize.js'
 import { isPathState } from './render-helpers.js'
-import type { Anchor, CompiledState, CompileResult, LinkConfigNameHub, NodeBaseData, NodeId, NodeState, PlacementTrigger, RowsMintOp } from './types.js'
+import type { Anchor, CompiledState, CompileResult, ComponentBindOp, LinkConfigNameHub, NodeBaseData, NodeId, NodeState, PlacementTrigger, RowsMintOp } from './types.js'
 
 let journalSeq = 0
 
@@ -2001,6 +2001,30 @@ export class Supervisor {
           : { status: 'applied', dirtied }
       }
 
+      if (op.kind === 'component-bind') {
+        // COMPONENT-BIND (docs/specs/component-bind.md §3) — the incremental
+        // binding op: reuse the PURE translate planner, pre-flight every
+        // rejection before mutation, then apply ONE node-local removable
+        // layer. Same-layerId re-apply is a no-op (replay-safe). The op
+        // carries `node`, so the node-less gate and the cross-graph guard
+        // above already cover it.
+        const node0 = node as Node
+        if (node0.destroyed) return { status: 'no-usable-state', nodeState: 'destroyed' }
+        const res = bindComponent(op as unknown as ComponentBindOp, {
+          hub: node0.hubFor ?? this.hub ?? (null as never),
+          nodes: this.nodes,
+          ...(this.graphScope ? { graphScope: this.graphScope } : {}),
+        })
+        const entry = this.journalIfApplied(op, {
+          status: 'applied',
+          dirtied: res.dirtied,
+          layers: res.layers,
+          created: res.created,
+        })
+        for (const id of res.dirtied) this.markPass2(id)
+        return { status: 'applied', journalId: entry!.id, dirtied: res.dirtied }
+      }
+
       return { status: 'no-usable-state', nodeState: (node as Node)?.state ?? 'unplaced' }
     } catch (e: unknown) {
       if (e instanceof CycleError) {
@@ -2281,6 +2305,35 @@ export class Supervisor {
             }
           }
         }
+      } else if (kind === 'component-bind') {
+        // COMPONENT-BIND (§3.4) — the exact inverse: removeLayer drops the
+        // layer's generating anchors and recompiles without the synthesized
+        // derived; then dirty the node + the (scope-filtered) consumers of the
+        // created provider names. The journal's `created` facts are the walk
+        // source (the anchors are gone after removeLayer).
+        const layerId = (entry.op as { layerId?: string }).layerId
+        const created = (entry.result as { created?: { role: string; reference: string }[] }).created ?? []
+        const refs = new Set(
+          created
+            .filter((c) => c.role === 'source' || c.role === 'duplex')
+            .map((c) => c.reference),
+        )
+        const consumers: Node[] = []
+        if (refs.size > 0) {
+          for (const a of resolved.anchors) {
+            if ((a.role !== 'source' && a.role !== 'duplex') || typeof a.target !== 'string') continue
+            if (!refs.has(a.target)) continue
+            for (const ta of a.link.anchorsOf('target')) {
+              const consumer = ta.owner
+              if (!consumer || consumer === resolved || consumer.destroyed) continue
+              if (this.graphScope && scopeOf(consumer) !== this.graphScope) continue
+              if (!consumers.includes(consumer)) consumers.push(consumer)
+            }
+          }
+        }
+        if (layerId !== undefined) resolved.removeLayer(layerId)
+        this.markPass2(resolved.id)
+        for (const consumer of consumers) this.markPass2(consumer.id)
       } else if (kind === 'state-slice') {
         // DEFECT-JOURNAL-UNDO (handoffs-review-4.md §3a) — the sliceLayers
         // inverse: removeLayer per recorded id; per hook mutation restore the

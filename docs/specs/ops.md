@@ -23,6 +23,14 @@ type StructuralOp =
       // carries the trigger-identity fields (C-2/10.ac.2 #7); supervisor.apply
       // derives them when absent (container anchor newly minted ⇒
       // 'container-added', else 'content-added').
+  | { kind: 'layer-apply';     target: Node; layerId: string; sourceName: string;
+      decls: AnchorDecl[]; nodes: NodeData[]; preserveByReversal?: boolean }   // §2.8
+  | { kind: 'rows-mint';       target: Node; hookName: string; mintKind: 'component' | 'placement';
+      prototypeName: string; placementName?: string; rows: NodeBaseData[];
+      sourceName?: string; keyField?: string; preserveByReversal?: boolean }    // HOOKS-ARRAY §9.2
+  | { kind: 'rows-clear';      target: Node; hookName: string; sourceName?: string } // HOOKS-ARRAY §9.4 item 6
+  | { kind: 'component-bind';  node: Node; layerId: string;
+      component: LegacyComponentBinding | LegacyComponentBinding[]; sourceName?: string } // §2.9
 
 interface StateSliceOp {
   kind: 'state-slice'
@@ -42,6 +50,7 @@ type Actor = string
 | `state-slice` | S2.1 | Successor to `receiveNextState`. Synchronous `compileLocal` + queued pass-2. **Joins the same replayable journal** as structural ops. |
 | structural kinds | notes §10.2 | Each kind = one executor writing anchors/links under `LinkConfig` enforcement. |
 | `placement-attach` | P3 §3.3/§9-Q2 | Dedicated placement op: register-if-new, mint ordered `content` anchor(s) + `container` anchor (with the §1.3 ancestor-name veto), dirty = container + added node only (E2E-4). Trigger identity rides the payload into the pass-2 dispatch (silent abort). |
+| `component-bind` | `docs/specs/component-bind.md` §3 | Incremental binding op: ONE node-local removable layer carrying the translate-shaped anchors + synthesized `derived`; pre-flight atomic; same-layerId no-op; exact-inverse undo. Dirty = node + (scope-filtered) consumers of the created provider names. |
 
 `NodeState` (`'prototype' | 'unplaced' | 'in-tree' | 'destroyed'`) is **derived from the anchor graph per `compile(slice)`** (notes §10.1) — ops never write state fields; state transitions are side effects of graph ops.
 
@@ -213,6 +222,48 @@ Pins: tests/unit/legacy-shape-ops.test.ts Run B (O1–O9). Teardown helper
 history: the pre-existing ops detach was a whole-family-link wipe (critique
 PROBE-1); the safe per-node detach is DEFECT #12's `detachNodeSafe`.
 
+### 2.9 `component-bind` (RP-6 v1 — `docs/specs/component-bind.md`, LANDED 2026-12-06)
+
+The incremental-mint binding op: gives a LIVE node (minted by `layer-apply` /
+`rows-mint`, or authored) the same legacy `component` binding set translate
+plans, as ONE removable node-local layer. The planner is the extracted PURE
+`src/core/bindings.ts` (`planBindings` returns `{plans, count, handlerDefs}`);
+`translate.ts` keeps the handler-registration act and `mintDefPrototypes`.
+The owning contract is `docs/specs/component-bind.md` §3 — this section records
+the op's state/fail-state surface only.
+
+**Shape:** `{kind: 'component-bind', node, layerId, component, sourceName?}`.
+`component` is exactly the translate shape (single binding or the K7 array).
+`layerId` is both the idempotency key and the undo handle. The op carries
+`node`, so it passes the supervisor's node-less gate and the existing
+cross-graph guard without new exemptions.
+
+| Step | Action |
+| --- | --- |
+| 1 | Gate: a destroyed node → `no-usable-state` (never a throw); `hub = node.hubFor ?? ctx.hub`, both absent → `link-config`; `node.layers` already holds `layerId` → `applied`, `dirtied: []`, no mutation |
+| 2 | Normalise `component` (`undefined`/`null`/`[]` → applied empty list, no layer/anchor/warn; a non-array non-object, a non-object entry, or an absent/empty/dotted `reference` → `component-binding-invalid`) |
+| 3 | PRE-FLIGHT, before the first mutation: plan via the shared pure `planBindings`; reject seam/handler/recognition-only-targeted plans (`component-target-unsupported`); reject a def-shaped value on an unprepared reference (`component-def-unprepared`); reject incoming and node-existing duplicate reference/target (`component-duplicate-reference` / `component-duplicate-target`); `validateDerived` the synthesized declaration (contained as `component-binding-invalid`) |
+| 4 | Apply ONE `node.addLayer({id: layerId, sourceName: sourceName ?? 'component-bind', anchors: decls, derived})`; set `value` on the materialised source/duplex anchors. The layer's `anchors` are the exact undo handle |
+| 5 | Mark pass-2 the node + each created source/duplex anchor's `link.anchorsOf('target')` owners (SCOPE-FILTERED — two isolated graphs sharing a hub never leak a foreign consumer into `dirtied`) |
+| 6 | Journal `{status:'applied', dirtied, layers:[layerId], created:[{role, reference}]}`. Replay/retry is safe (the layer-id gate). Undo = `removeLayer(layerId)` + the node/consumer marking |
+
+| State / fail state | Result |
+| --- | --- |
+| Node live, hub resolvable, valid set | `applied`; one layer + anchors + synthesized derived; `dirtied` = node + consumers |
+| `component` is `undefined` / `null` / `[]` | `applied`; no layer, no anchor, no warning |
+| Same `layerId` already on the node | `applied`; `dirtied: []`; NO mutation (replay/retry safe) |
+| Destroyed node | `no-usable-state` (`nodeState: 'destroyed'`); never mutated, never throws |
+| Missing / non-Node `node` | `unknown-node` (supervisor gate) |
+| No `node.hubFor` and no supervisor hub | `link-config`; no private Link created |
+| Bad binding shape / dotted reference | `component-binding-invalid` |
+| Seam, handler, blocked/dotted `props.*`, malformed forms, or a TARGETED recognition-only gap | `component-target-unsupported` |
+| Def-shaped `value` on an authored-UNprepared reference | `component-def-unprepared`; no prototype minted |
+| Duplicate reference/target in the incoming set or already on the node | `component-duplicate-reference` / `component-duplicate-target`; graph unchanged |
+| Def-shaped `value` on an authored-PREPARED reference | `applied` WITHOUT minting; resolves |
+| Provider-only `{reference, value}` (no target) | `applied`; the anchor is the whole binding (no apply path expected) |
+
+Pins: `tests/unit/component-bind.test.ts` RP6-R1..R17 (20 cases).
+
 ---
 
 ## 3. Decomposition of legacy behaviors
@@ -330,7 +381,7 @@ interface Supervisor {
 | Journaling point | `supervisor.apply` journals every `MutationOp` (structural + `state-slice`); `ClientAPI.apply` is the public surface that journals **through** it. | S2.1, S-R3.11 |
 | Journal contents | Ordered, named ops with their payloads — sufficient to replay or invert. Both op kinds share one journal. Additive result fields (2026-08-24): `state-slice` journals `result.sliceLayers` (the layer ids `applySlice` created — the undo handle + replay gate) + `result.hookUndo` (per hook mutation: pre-op `anchor.value` + created/replaced/cleared disposition); `clone-instance`/`rows-mint`/`layer-apply` journal `result.minted`; **a KEYED `rows-mint` ALSO journals `result.reused` (changed in-place ids) + `result.removed` (teardown rows) + `result.preRecord` (the pre-op BatchRecord / null — the D8 exact-inverse undo fact-set, handoffs-review-6.md)**. **FEATURE 3 (2026-08-25, handoffs-review-8.md D7): the journal is append-only BETWEEN condensations — a condense rewrites the pre-base window into ONE `base` marker entry (`op: {kind:'base', snapshot: SerializedRenderDoc}`, `result: {status:'base'}`); the base is NOT entry-by-entry replayable (recorded contract); replay-from-base = `_restoreBase` (graph-REPLACE) + the post-base no-journal re-apply.** The journal is process-local and NEVER serialized. | notes §10.2, S2.1; handoffs-review-4.md §3, handoffs-review-6.md D10/D8, handoffs-review-8.md D6/D7 |
 | Replay order | Journal order = execution order; replay re-runs op executors (with the same loop guards / rejections), not raw anchor writes. Replay is **no-journal** (2026-08-24): it re-applies WITHOUT growing the journal and refreshes the original entry's `result` in place; the idempotency gate skips already-applied entries (state-slice: all recorded sliceLayers exist; hooks: layer exists AND value-equality; clone-instance: the recorded minted copy is live). | notes §10.2 (event-sourcing); handoffs-review-4.md §3b/§3c |
-| Undo | **Per-kind undo support table (2026-08-24 — the G14 amendment, handoffs-review-4.md §3a/§5 + Feature 1b D8):** supported — `state-slice` (EXACT via the journaled sliceLayers — removeLayer per id; hooks restore the pre-op `anchor.value` with created/replaced/cleared handling; dirties the node + its source/duplex consumers; no phases/handlers, no emitStructure), `attach` (EXACT — safe per-node detach), `destroy` (PINNED NO-OP — destroy is terminal, pending.md REQ-GAP-12), `rows-mint`-PLAIN (payload-controlled teardown via the batch record's layerId), **`rows-mint`-KEYED-REUSE (EXACT INVERSE — D8): re-apply the journaled `result.preRecord` through the SAME keyed executor (`journal:false`) — restores the record + every reused node's values, destroys the mint-new half (remove-missing), re-mints the removed half (FRESH ids — identity-across-undo is not a promise, D8); the preRecord is PRESERVED across the replay/redo result-refresh (D9 — a re-apply never clobbers the first-applied pre-op facts); an entry with `preRecord === null` (the op CREATED the batch) keeps the plain payload-teardown inverse**. **0.2-cross-feature (2026-08-25): the D8 keyed preRecord re-apply FORWARDS `preserveByReversal` from the entry op — undo/redo converge on the same preserve state (the D8 inverse never drops the flag the forward op declared; an undo of a preserved keyed edit keeps the layer preserved). Tests: preserve-reversal X8/X16**. Documented NO-OPs (not silent — recorded contract, each with its parked fact-set for a future user-gated pass): `detach`/`move` (need the pre-op `{parent, priority}` journaled), `clone-instance` (retention slot-stability collision — tombstone placeholder vs re-activation is a user gate), `layer-apply` (OO-5 teardown ≠ faithful inverse — the one-line `removeLayer(op.layerId)` shape is parked with its promotion-divergence note), `placement-attach` (needs `wasNodeNew`/`containerAnchorMinted` + inverse trigger; the shared container anchor must survive), `rows-clear` + the `rows: []` rows-mint clear variant (need the pre-clear record journaled — `preRecord` does NOT un-park them this pass; a clear is a separate op). **`base` (Feature 3, handoffs-review-8.md — NEVER undo-able, ruling 19):** the base marker is not pushed to the undoStack (truncated at condense); an undo that would cross the base warns `base-boundary` + fails (never silent, never partial). Undo never throws: per-inverse try/catch; destroyed targets and missing layers are silent no-ops. | notes §10.2; handoffs-review-4.md §3a/§5, handoffs-review-6.md D8/D9, handoffs-review-8.md D3/D6 |
+| Undo | **Per-kind undo support table (2026-08-24 — the G14 amendment, handoffs-review-4.md §3a/§5 + Feature 1b D8):** supported — `state-slice` (EXACT via the journaled sliceLayers — removeLayer per id; hooks restore the pre-op `anchor.value` with created/replaced/cleared handling; dirties the node + its source/duplex consumers; no phases/handlers, no emitStructure), `attach` (EXACT — safe per-node detach), **`component-bind` (EXACT — `removeLayer(layerId)` drops the layer's generating anchors + the synthesized derived, then the node and its scope-filtered source/duplex consumers are marked pass-2; `docs/specs/component-bind.md` §3.4)**, `destroy` (PINNED NO-OP — destroy is terminal, pending.md REQ-GAP-12), `rows-mint`-PLAIN (payload-controlled teardown via the batch record's layerId), **`rows-mint`-KEYED-REUSE (EXACT INVERSE — D8): re-apply the journaled `result.preRecord` through the SAME keyed executor (`journal:false`) — restores the record + every reused node's values, destroys the mint-new half (remove-missing), re-mints the removed half (FRESH ids — identity-across-undo is not a promise, D8); the preRecord is PRESERVED across the replay/redo result-refresh (D9 — a re-apply never clobbers the first-applied pre-op facts); an entry with `preRecord === null` (the op CREATED the batch) keeps the plain payload-teardown inverse**. **0.2-cross-feature (2026-08-25): the D8 keyed preRecord re-apply FORWARDS `preserveByReversal` from the entry op — undo/redo converge on the same preserve state (the D8 inverse never drops the flag the forward op declared; an undo of a preserved keyed edit keeps the layer preserved). Tests: preserve-reversal X8/X16**. Documented NO-OPs (not silent — recorded contract, each with its parked fact-set for a future user-gated pass): `detach`/`move` (need the pre-op `{parent, priority}` journaled), `clone-instance` (retention slot-stability collision — tombstone placeholder vs re-activation is a user gate), `layer-apply` (OO-5 teardown ≠ faithful inverse — the one-line `removeLayer(op.layerId)` shape is parked with its promotion-divergence note), `placement-attach` (needs `wasNodeNew`/`containerAnchorMinted` + inverse trigger; the shared container anchor must survive), `rows-clear` + the `rows: []` rows-mint clear variant (need the pre-clear record journaled — `preRecord` does NOT un-park them this pass; a clear is a separate op). **`base` (Feature 3, handoffs-review-8.md — NEVER undo-able, ruling 19):** the base marker is not pushed to the undoStack (truncated at condense); an undo that would cross the base warns `base-boundary` + fails (never silent, never partial). Undo never throws: per-inverse try/catch; destroyed targets and missing layers are silent no-ops. | notes §10.2; handoffs-review-4.md §3a/§5, handoffs-review-6.md D8/D9, handoffs-review-8.md D3/D6 |
 | Slice locking during processing | A consumed slice stays locked through render/processing; unlock only after final resolution (all forks emitted/dropped) — journal entries are complete only for resolved slices. | S2.3 |
 | Host report (2026-08-26) | `undo()/redo()/replay()` return an `UndoRedoReport` (`{status: 'applied'|'no-op'|'base-boundary', scheduledDirtied, stackTopKind?, redoTopKind?, baseBoundary}`) + read-only stack accessors (`undoDepth`/`redoDepth`/`undoTopKind`/`redoTopKind`/`undoBaseBoundary`). `scheduledDirtied` = the markPass2-SCHEDULED (pending-flush) set from `pass2Dirty` — NOT re-rendered states (undo/redo/replay never call `flush()`; a host awaiting settled states uses `flush()`+`takePass2States()`). `baseBoundary` is distinct from an empty stack (the base marker is never in the undoStack). Raw `JournalEntry[]` are never exposed. | docs/specs/undo-redo-report.md |
 

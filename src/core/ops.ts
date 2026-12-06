@@ -1,9 +1,13 @@
-import type { AnchorDecl, BatchRecord, LayerApplyOp, LayerMutationList, LinkConfigNameHub, MutationOp, NodeBaseData, NodeId, PlacementAttachOp, PlacementTrigger, RowsClearOp, RowsMintOp, StateSliceOp } from './types.js'
+import type { AnchorDecl, BatchRecord, ComponentBindOp, LayerApplyOp, LayerMutationList, LinkConfigNameHub, MutationOp, NodeBaseData, NodeId, PlacementAttachOp, PlacementTrigger, Role, RowsClearOp, RowsMintOp, StateSliceOp } from './types.js'
 import { SingleParentError, CycleError, ApplyError } from './errors.js'
 import { Node, findCycle, ancestorConsumesZone } from './node.js'
 import { markPending, registerMinted, defPrototypesFor, defRootPrototypeFor, mintedByOrigin, resolveNodeRef, unregisterMinted, scopeOf } from './registry.js'
 import type { GraphScope } from './registry.js'
 import { Link } from './link.js'
+import { planBindings, mergeSynthesized, planAnchorDecls } from './bindings.js'
+import type { LegacyComponentBinding, TranslatedWarning } from './bindings.js'
+import { validateDerived } from './derived.js'
+import { isDefShapedValue } from './resolve.js'
 
 export interface OpContext {
   hub: LinkConfigNameHub
@@ -607,6 +611,162 @@ export function rowsClear(op: RowsClearOp, ctx: OpContext): { doorways: NodeId[]
   return { doorways: [target.id], layerId: record.layerId, minted }
 }
 
+export interface ComponentBindResult {
+  /** the node + every consumer whose resolved value the new binding changes
+   *  (scope-filtered mint-side walk), deduped, op order. */
+  dirtied: NodeId[]
+  /** the layer ids the op created (the undo handle); empty on a no-op. */
+  layers: string[]
+  /** the anchors the op created, as `{role, reference}` facts (journal +
+   *  undo consumer walk). */
+  created: { role: Role; reference: string }[]
+}
+
+/** COMPONENT-BIND (§2.2) — the managed-channel shape gate. Translate's K3/K8
+ *  warns and skips; the incremental op REJECTS (the spec's "never applies with
+ *  a silent skip"), so the validation runs here BEFORE the pure planner. */
+function normaliseComponentBindings(component: unknown): LegacyComponentBinding[] {
+  if (component === undefined || component === null) return []
+  const list: unknown[] = Array.isArray(component) ? component : [component]
+  const out: LegacyComponentBinding[] = []
+  for (const raw of list) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new ApplyError('component-binding-invalid', { detail: 'a component binding must be an object' })
+    }
+    const binding = raw as Record<string, unknown>
+    const reference = binding.reference
+    if (typeof reference !== 'string' || reference.length === 0) {
+      throw new ApplyError('component-binding-invalid', { detail: 'binding lacks a non-empty string `reference`' })
+    }
+    if (reference.includes('.')) {
+      throw new ApplyError('component-binding-invalid', { detail: `reference "${reference}" is dotted — bindings.<ref> synthesis is impossible` })
+    }
+    const target = binding.target
+    if (target !== undefined && (typeof target !== 'string' || target.length === 0)) {
+      throw new ApplyError('component-target-unsupported', { detail: 'binding `target` must be a non-empty string' })
+    }
+    out.push({ reference, ...(target !== undefined ? { target: target as string } : {}), ...(binding.value !== undefined ? { value: binding.value } : {}) })
+  }
+  return out
+}
+
+/**
+ * COMPONENT-BIND (`docs/specs/component-bind.md` §3) — the incremental
+ * component-binding executor: plans the SAME binding set translate plans
+ * (`planBindings` is shared and PURE), pre-flights every rejection BEFORE the
+ * first mutation, then applies ONE node-local removable layer. Same-layerId
+ * re-apply is a no-op (the idempotency gate).
+ */
+export function bindComponent(op: ComponentBindOp, ctx: OpContext): ComponentBindResult {
+  const node = toNode(op.node)
+  const hub = node.hubFor ?? (ctx.hub as LinkConfigNameHub | null | undefined) ?? null
+  if (!hub) {
+    throw new ApplyError('link-config', { detail: 'component-bind needs a component link hub' })
+  }
+  // §3.1.3 — the idempotency gate: the layer is the whole op.
+  if (node.layers.some((l) => l.id === op.layerId)) {
+    return { dirtied: [], layers: [], created: [] }
+  }
+  // §3.2.1/§2.2 — shape-gate the incoming set, then plan it purely.
+  const bindings = normaliseComponentBindings(op.component)
+  if (bindings.length === 0) return { dirtied: [], layers: [], created: [] }
+  const warnings: TranslatedWarning[] = []
+  const planned = planBindings(op.component, node.derived, warnings, 'component-bind')
+  const scope = ctx.graphScope ?? scopeOf(node)
+  const byReference = new Map(bindings.map((b) => [b.reference, b]))
+  // §3.2.4 — duplicate checks against the incoming set FIRST, then the node.
+  const seenReferences = new Set<string>()
+  const seenTargets = new Set<string>()
+  for (const b of bindings) {
+    if (seenReferences.has(b.reference)) {
+      throw new ApplyError('component-duplicate-reference', { detail: `reference "${b.reference}" appears twice in the incoming set` })
+    }
+    seenReferences.add(b.reference)
+    if (b.target !== undefined) {
+      if (seenTargets.has(b.target)) {
+        throw new ApplyError('component-duplicate-target', { detail: `target "${b.target}" appears twice in the incoming set` })
+      }
+      seenTargets.add(b.target)
+    }
+  }
+  for (const b of bindings) {
+    if (node.anchors.some((a) => (a.role === 'source' || a.role === 'duplex' || a.role === 'target') && a.target === b.reference)) {
+      throw new ApplyError('component-duplicate-reference', { detail: `${node.id} already carries a binding for "${b.reference}"` })
+    }
+    if (b.target !== undefined && node.anchors.some((a) => a.role === 'target' && a.target === b.target)) {
+      throw new ApplyError('component-duplicate-target', { detail: `${node.id} already carries a target "${b.target}"` })
+    }
+  }
+  // §3.2.2 — v1 vocabulary check. Seam/handler plans are rejected; a
+  // provider-only plan (no target, hence no apply path and no synthesis) is
+  // ADMITTED; a TARGETED recognition-only gap is rejected.
+  if (planned.handlerDefs.length > 0) {
+    throw new ApplyError('component-target-unsupported', { detail: 'handler targets are not admitted by component-bind (v1 registers no handler def)' })
+  }
+  for (const plan of planned.plans) {
+    if (plan.seam !== undefined) {
+      throw new ApplyError('component-target-unsupported', { detail: `seam target "${plan.seam}" is not admitted by component-bind` })
+    }
+    if (plan.handlerEvent !== undefined || plan.handlerPhase !== undefined) {
+      throw new ApplyError('component-target-unsupported', { detail: `handler target for "${plan.reference}" is not admitted by component-bind` })
+    }
+    if (plan.applyPath === undefined && plan.synthesized === undefined) {
+      const binding = byReference.get(plan.reference)
+      if (binding?.target !== undefined) {
+        throw new ApplyError('component-target-unsupported', { detail: `target "${binding.target}" has no v1 apply seam (recognition-only gap)` })
+      }
+      continue
+    }
+    if (plan.applyPath !== 'css.classes' && !/^props\.[^.\s]+$/.test(plan.applyPath ?? '')) {
+      throw new ApplyError('component-target-unsupported', { detail: `apply path "${String(plan.applyPath)}" is outside the v1 vocabulary` })
+    }
+  }
+  // §3.2.3 — a def-shaped provider value needs an AUTHORED-prepared reference;
+  // v1 never mints a prototype from the incremental path.
+  for (const plan of planned.plans) {
+    if (plan.value === undefined || !isDefShapedValue(plan.value)) continue
+    const link = hub.linkFor(plan.reference, 'component')
+    if (defPrototypesFor(link, scope).length === 0 && defRootPrototypeFor(link, scope) === undefined) {
+      throw new ApplyError('component-def-unprepared', { detail: `reference "${plan.reference}" has no prepared def prototype in this graph scope` })
+    }
+  }
+  // §3.2.5 — build + validate the synthesized derived BEFORE mutation.
+  let derived: ReturnType<typeof mergeSynthesized>
+  try {
+    derived = mergeSynthesized(undefined, planned.plans)
+    validateDerived(derived)
+  } catch (e: unknown) {
+    throw new ApplyError('component-binding-invalid', { detail: (e as Error)?.message ?? String(e) })
+  }
+  // §3.3 — ONE node-local layer; its anchors are the exact undo handle.
+  const decls = planAnchorDecls(planned.plans)
+  node.addLayer({
+    id: op.layerId,
+    sourceName: op.sourceName ?? 'component-bind',
+    anchors: decls,
+    ...(derived !== undefined ? { derived } : {}),
+  })
+  const created: { role: Role; reference: string }[] = []
+  const dirtied: NodeId[] = [node.id]
+  for (const plan of planned.plans) {
+    created.push({ role: plan.role, reference: plan.reference })
+    const anchor = node.anchors.find(
+      (a) => (a.role === 'source' || a.role === 'duplex') && a.target === plan.reference,
+    )
+    if (anchor !== undefined && plan.value !== undefined) anchor.value = plan.value
+    // §3.3.4 — the mint-side consumer walk (scope-filtered: two isolated
+    // graphs sharing one hub never leak a foreign consumer into `dirtied`).
+    if (anchor === undefined) continue
+    for (const ta of anchor.link.anchorsOf('target')) {
+      const consumer = ta.owner
+      if (!consumer || consumer === node || consumer.destroyed) continue
+      if (scopeOf(consumer) !== scope) continue
+      if (!dirtied.includes(consumer.id)) dirtied.push(consumer.id)
+    }
+  }
+  return { dirtied, layers: [op.layerId], created }
+}
+
 export function execute(op: MutationOp, ctx: OpContext): { doorways: NodeId[] } {
   switch (op.kind) {
     case 'attach': {
@@ -654,6 +814,11 @@ export function execute(op: MutationOp, ctx: OpContext): { doorways: NodeId[] } 
       const rc = op as RowsClearOp
       const res = rowsClear(rc, ctx)
       return { doorways: res.doorways }
+    }
+    case 'component-bind': {
+      const cb = op as ComponentBindOp
+      const res = bindComponent(cb, ctx)
+      return { doorways: res.dirtied }
     }
     case 'clone-instance': {
       const source = toNode(op.source)

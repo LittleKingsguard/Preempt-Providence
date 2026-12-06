@@ -83,6 +83,18 @@ type StructuralOp =
   | { kind: 'destroy';        node: NodeRef }
   | { kind: 'placement-attach'; node: NodeRef; container: NodeRef; names: string[];
       trigger?: { kind: 'placement'; linkName: string; direction: 'container-added' | 'container-removed' | 'content-added' } }  // P3 §3.3
+  | { kind: 'layer-apply';    target: NodeRef; layerId: string; sourceName: string;
+      decls: AnchorDecl[]; nodes: NodeData[]; preserveByReversal?: boolean }   // ops.md §2.8
+  | { kind: 'rows-mint';      target: NodeRef; hookName: string; mintKind: 'component' | 'placement';
+      prototypeName: string; placementName?: string; rows: NodeBaseData[];
+      sourceName?: string; keyField?: string; preserveByReversal?: boolean }    // HOOKS-ARRAY (ops.md §2.8/§9.2)
+  | { kind: 'rows-clear';     target: NodeRef; hookName: string; sourceName?: string } // HOOKS-ARRAY payload teardown
+  | WireComponentBindOp                                                       // ops.md §2.9
+
+interface WireComponentBindOp {                                               // docs/specs/component-bind.md §2.1
+  kind: 'component-bind'; node: NodeRef; layerId: string
+  component: LegacyComponentBinding | LegacyComponentBinding[]; sourceName?: string
+}
 
 type ApplyResult =
   | { status: 'applied';         journalId: string; dirtied: NodeId[] } // pass-1 done, pass-2 scheduled
@@ -96,6 +108,15 @@ interface ApplyError {
       | 'cycle-detected'               // attach/move test-and-rollback (S3.4)
       | 'single-parent'                // attach on a node already holding a 'child' anchor (S-R4.2 —
                                        // op-level, NOT 'link-config'/count-exceeded, never silent move)
+      | 'hook-name-unresolved'         // hooks.<name> has no same-node source/duplex provider
+      | 'hook-mode-blocked'            // hooks writes are 'replace'-only
+      | 'hook-kind-mismatch'           // a non-value hook kind takes no scalar write (HOOKS-ARRAY)
+      | 'rows-prototype-unresolved'    // rows-mint names no def prototype in the graph scope
+      | 'component-binding-invalid'    // component-bind: bad binding shape / dotted reference / bad derived
+      | 'component-target-unsupported' // component-bind: seam/handler/blocked/dotted/malformed/recognition-only target
+      | 'component-def-unprepared'     // component-bind: def-shaped value on an authored-unprepared reference
+      | 'component-duplicate-reference'// component-bind: reference twice in the set or already on the node
+      | 'component-duplicate-target'   // component-bind: target twice in the set or already on the node
   detail?: unknown
 }
 ```

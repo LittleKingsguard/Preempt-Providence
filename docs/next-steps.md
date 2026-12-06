@@ -8,7 +8,26 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
-## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — TAGGED, PUBLISH OWED; landing-review findings closed; R-c is the only residual)
+## ✎ PREPARED 2026-12-06 — `0.7.0` (the `component-bind` minor; NOT TAGGED/PUBLISHED)
+
+> `package.json`/`package-lock.json` are **0.7.0**. The release row (`docs/releases.md` 0.7.0) and the
+> index row (`docs/decisions.md` `RELEASE-0.7.0`) are written with **`PENDING`** provenance.
+> **Contents by reference:** `COMPONENT-BIND-INCREMENTAL` (gate
+> `docs/specs/rp6-component-binding-review.md`; spec `docs/specs/component-bind.md`; red set
+> `tests/unit/component-bind.test.ts` RP6-R1..R17, 20/20) **plus** the never-published **0.6.2**
+> `CSS-STYLE-STATE-BOUNDARY` / AN-51 payload (the `v0.6.2` tag exists but the publish stopped at
+> `EOTP`; 0.7.0 carries it to the registry — the 0.6.2 line is annotated **SUPERSEDED FOR PUBLISH**).
+> **Pre-flight:** phase A **95 files / 1558 passed + 9 skipped**; phase B **14/14 on the re-run** (one
+> pre-existing `FRS-9h` teeth-arm flake at a live ratio near the bound — the recorded
+> `FRS9-PRINTED-WINDOW-UNDERCOUNT` class — re-run green at 8.63×, weakest arm 25.2×); `typecheck`
+> clean; `demo:smoke` **SMOKE OK** (growth guard 8.31×, margin 1.20×); `npm pack` **111 files /
+> 314,814 B / shasum `aaa3d39e…` / 0 docs entries**; the tarball install-test imports the barrel +
+> `core/node.js` at `0.7.0`. **OWED AT THE CUT (item 12, same pass):** commit, annotated tag
+> `v0.7.0`, fill the three `PENDING` cells (tag / full 40-char commit / commit date), then publish
+> with `--otp` or an Automation token (the account is `auth-and-writes`). **Downstream `RP-6` remains
+> OPEN** (`flatNodes` → op mapping, topology, `mirrorForest` parity, the proof row).
+
+## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — TAGGED, **PUBLISH SUPERSEDED BY 0.7.0 (2026-12-06)**; landing-review findings closed; R-c is the only residual)
 
 > **The report** (`Provident-Electron/…/an51-ssr-css-style-object-handoff-2026-12-01.md`) is CONFIRMED on
 > the symptom and WRONG on the scope: a managed `css.style` OBJECT answers `applied` and renders nothing —
@@ -22,7 +41,7 @@ to pick up next.
 > needs two arms — SSR has no `css:style` branch), `(c)` refuse-only **REJECT as the fix**. **Ship `(d)`**:
 > ONE total helper (`src/core/style.ts`) applied at `Node.compileLocal`'s css merge (the sole writer of
 > `pass1`) + the emit payload arms, with `parseStyle` preserving `--x`.
-> **IMPLEMENTED — the `(d)` contract (cut as `0.6.2`; TAGGED, PUBLISH OWED — `package.json` is `0.6.2`,
+> **IMPLEMENTED — the `(d)` contract (cut as `0.6.2`; TAGGED, PUBLISH OWED — ✎ SUPERSEDED BY 0.7.0, 2026-12-06 — `package.json` is `0.6.2`,
 > the release commit is tagged `v0.6.2`, and the `docs/releases.md` row's registry cells read NOT
 > PUBLISHED — the publish stopped at `EOTP` (2FA auth-and-writes; `npm whoami` is green) on 2026-12-01)** (`docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
 > §"LANDING-REVIEW CLOSURE"; decision `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`; defect rows FIXED).

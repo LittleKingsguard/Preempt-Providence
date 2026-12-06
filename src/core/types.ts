@@ -1,6 +1,7 @@
 // Shared wire/internal types for src/core (contract.md §types).
 // Pure types only — this module emits no runtime code and imports nothing.
 import type { BodyRun } from './body-runs.js'
+import type { LegacyComponentBinding } from './bindings.js'
 
 // Forward structural references to the Node/Link classes (defined in
 // node.ts / link.ts, which this module is not allowed to import). Kept
@@ -231,7 +232,24 @@ export interface BatchRecord {
    *  re-minted nodes. */
   keyField?: string
 }
-export type StructuralOp = AttachOp|DetachOp|MoveOp|CloneInstanceOp|DestroyOp|PlacementAttachOp|LayerApplyOp|RowsMintOp|RowsClearOp
+/** COMPONENT-BIND (docs/specs/component-bind.md §2.1, RP-6 v1) — the
+ *  incremental component-binding op: creates the translate-shaped legacy
+ *  `component` binding set on a LIVE node as ONE removable node-local layer.
+ *  `layerId` is the idempotency key (same id = no-op) and the undo handle.
+ *  `component` is exactly the translate shape (single binding or the K7
+ *  array). The op carries `node`, so it passes the supervisor's node-less
+ *  gate and the existing cross-graph guard without new exemptions. */
+export interface ComponentBindOp {
+  kind: 'component-bind'
+  node: Node
+  /** Caller-supplied, unique per node + binding set. Idempotency key
+   *  (same id = no-op) and undo handle. */
+  layerId: string
+  /** One legacy binding or the K7 array form — exactly the translate shape. */
+  component: LegacyComponentBinding | LegacyComponentBinding[]
+  sourceName?: string
+}
+export type StructuralOp = AttachOp|DetachOp|MoveOp|CloneInstanceOp|DestroyOp|PlacementAttachOp|LayerApplyOp|RowsMintOp|RowsClearOp|ComponentBindOp
 
 export interface LayerMutation {
   /** HOOKS (hooks-map-review.md §7 contract amendment B — the value-provider
@@ -262,7 +280,21 @@ export interface WirePlacementAttachOp {
   names: string[]
   trigger?: PlacementTrigger
 }
-export type WireStructuralOp = WireAttachOp|WireDetachOp|WireMoveOp|WireCloneInstanceOp|WireDestroyOp|WirePlacementAttachOp
+export interface WireComponentBindOp {
+  kind: 'component-bind'
+  node: NodeRef
+  layerId: string
+  component: LegacyComponentBinding | LegacyComponentBinding[]
+  sourceName?: string
+}
+export interface WireComponentBindOp {
+  kind: 'component-bind'
+  node: NodeRef
+  layerId: string
+  component: LegacyComponentBinding | LegacyComponentBinding[]
+  sourceName?: string
+}
+export type WireStructuralOp = WireAttachOp|WireDetachOp|WireMoveOp|WireCloneInstanceOp|WireDestroyOp|WirePlacementAttachOp|WireComponentBindOp
 export interface WireStateSliceOp { kind:'state-slice'; node: NodeRef; mutation: LayerMutationList; actor?: string }
 export type WireMutationOp = WireStructuralOp | WireStateSliceOp
 export type MutationInput = LayerMutationList | WireStructuralOp
@@ -273,6 +305,8 @@ export type ApplyStatus =
   | { status:'rejected'; error: ApplyError }
 export type ApplyErrorCode = 'unknown-node'|'placement-target-blocked'|'link-config'|'cycle-detected'|'single-parent'
   |'hook-name-unresolved'|'hook-mode-blocked'|'hook-kind-mismatch'|'rows-prototype-unresolved'
+  |'component-binding-invalid'|'component-target-unsupported'|'component-def-unprepared'
+  |'component-duplicate-reference'|'component-duplicate-target'
 export interface ApplyError { code: ApplyErrorCode; detail?: unknown }
 
 export type DirtyScope = 'remote'|'anchor-populate'|'sweep-candidate'

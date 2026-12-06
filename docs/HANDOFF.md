@@ -153,6 +153,95 @@ Provident-Electron does today so the gap is not blocking.
 
 ---
 
+## Issue 8 — RP-6 (2026-12-06): the incremental mint path carries no component binding
+
+> **✎ LANDED 2026-12-06 (upstream).** The engine half shipped: the journaled
+> `component-bind` op + the extracted pure planner (`src/core/bindings.ts`) —
+> `docs/specs/component-bind.md` (RP6-R1..R17, 20/20; trio green),
+> `docs/decisions.md` `COMPONENT-BIND-INCREMENTAL`, `docs/defects.md`
+> `RP-6-COMPONENT-BINDING-NOT-CARRIED` (upstream LANDED / downstream OPEN).
+> The analysis below is the FILED, PRE-LANDING reading; its "no component
+> analogue" statements are historical. **Still open (downstream):** map
+> `component` in `flatNodes` into the op, provider-target validation,
+> `SsrHost.mirrorForest` parity, the downstream proof row, and the interim
+> refuse-by-name rule.
+
+- **Observed symptom.** A host that applies a render forest incrementally (the
+  downstream foundation pipeline, `D-483`) drops every forest node's
+  `component` binding. The nodes mint and render, but the provider/consumer
+  edge is never created, so the consumer's derived value/class is absent. The
+  drop is silent: no refusal, no warn, and the apply still reports the revision
+  as applied. The downstream strips the field in two places —
+  `src/renderer/render-pipeline.ts` and the main twin `src/main/ssr-host.ts`
+  (`flatNodes`: `const { children, component, ...rest } = node`).
+- **Reproduction.** Author a pane/stage forest node carrying a **valid** legacy
+  binding — `component: { reference: '<def>', target: 'type' }`, or
+  `{ reference: 'theme', value: 'dark', target: 'props.mode' }` — and apply it
+  through the incremental path (`layer-apply` + `move` + `destroy`). The node
+  is minted and addressable; its component edge is not. **Do not use
+  `{ target: 'zone-format' }`:** K3 requires a non-empty `reference`, and
+  `target` is a local injection path, not a component name, so that shape is
+  vacuous and creates nothing. The static path works because
+  `Runtime.contribute` merges the forest into the authored envelope and runs
+  `translateLegacy`, which plans the bindings.
+- **The resolvability constraint (gate finding).** Resolution is path-scoped
+  (self → descendants → path ancestors); a provider in a *sibling* pane cannot
+  resolve, with or without the op (`resolve.ts:205-248`, `:279-302`). The
+  acceptance row must pin a resolvable topology and assert **after** the
+  downstream `move`s.
+- **Suspected root cause.** `translateLegacy` is the only path that turns a
+  legacy `component` value into anchors: `translateNodeData` calls
+  `planBindings` + `applyPlans` (`src/core/bindings.ts`, since the 2026-12-06
+  extraction) to
+  create the source/target/duplex anchors on the per-name component Link
+  (`hub.linkFor(reference, 'component')`). The incremental applier uses
+  `layer-apply` (`src/core/ops.ts:170`), whose mint is `new Node(NodeBaseData)`
+  family children only; an `anchors` field is rejected
+  (`layer-apply-anchors-rejected`) and `NodeBaseData` has no `component` member
+  (`src/core/types.ts:345`). A `component` passed through would land inertly in
+  `node.base` — never an anchor, and never reverse-emitted (`nodeToLegacy`
+  whitelists base members). `layer-apply`'s `decls` can materialize anchors on
+  the TARGET node (`materializeAnchors` → `addAnchor`), but not on the minted
+  children, and a decl carries no provider value.
+- **The parity, stated precisely.** Authored *placement* links are also created
+  at translate time. What placements additionally have is an apply-time op,
+  `placement-attach` (`src/core/ops.ts:125`), which mints/ensures
+  `content`/`container` anchors on live nodes. No component analogue exists in
+  the op union (`state-slice` / `destroy` / `layer-apply` / `attach` / `detach`
+  / `move` / `clone-instance` / `placement-attach` / `rows-mint` /
+  `rows-clear`). **So the gap is in the incremental MINT path, not in
+  resolution:** once anchors exist, component resolution runs in compile
+  (pass 1/2) like any binding. Moving the binding plan out of translate is not
+  the fix; an incremental bind op is.
+- **Correction to the filed analysis.** There is no `createBindingAnchors`
+  symbol in the tree. The anchor-creating function is `applyPlans`
+  (`src/core/bindings.ts`); `planBindings` builds the plans. The
+  fix must reuse THAT pair, because the plan also owns target classification
+  (`classifyTarget`), `bindings.<ref>` derived synthesis, def-prototype minting
+  (`mintDefPrototypes`) and handler-def registration — none of which a bare
+  `addAnchor` call reproduces.
+- **Proposed fix shape (upstream).** (1) An incremental op that mints nodes
+  with per-node `component`/binding declarations, or a public live-node API for
+  adding source/target/duplex component anchors, reusing `planBindings` +
+  `applyPlans`. (2) Pipeline mapping of `component` into that op, with
+  provider-target and component-link validation. (3) Parity in the main SSR
+  twin (`SsrHost.mirrorForest`), which uses the same `flatNodes`. (4) A row
+  proving a component-bound pane forest applies incrementally and resolves its
+  derived class/value. Until then the downstream should refuse a
+  component-bearing forest by name rather than silently mint without it.
+- **Record.** Downstream `Provident-Electron`
+  `strata/records/module-render-surface.md` (`RP-6`); upstream OPEN row
+  `RP-6-COMPONENT-BINDING-NOT-CARRIED` in `docs/defects.md`; pending feature
+  request in `docs/pending.md`. **Gate 2026-12-06 (three-agent, AGENTS.md item
+  9): PROCEED-AS-RESHAPED** — `docs/specs/rp6-component-binding-review.md`. The
+  reshaped v1 is a post-mint, journaled `component-bind` op over an extracted
+  **pure** planner, landing anchors + the synthesized `derived` as one
+  removable layer; non-seam/handler targets only; never mint runtime def
+  prototypes (allow only an authored-prepared reference); exact-inverse undo;
+  atomic pre-flight; mint-side consumer walk; runtime-only until promotion.
+  **Owner Q1 decides:** implement if D-483 needs incremental binding creation,
+  otherwise PARK and refuse component-bearing forests by name.
+
 ## Handoff mechanics
 
 - The upstream project receives these as issues (symptom / reproduction / root
