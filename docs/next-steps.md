@@ -11,7 +11,9 @@ to pick up next.
 ## ✎ PREPARED 2026-12-06 — `0.7.0` (the `component-bind` minor; NOT TAGGED/PUBLISHED)
 
 > `package.json`/`package-lock.json` are **0.7.0**. The release row (`docs/releases.md` 0.7.0) and the
-> index row (`docs/decisions.md` `RELEASE-0.7.0`) are written with **`PENDING`** provenance.
+> index row (`docs/decisions.md` `RELEASE-0.7.0`) record the release commit
+> **`213f142851a829bd0f0320b5a78d824e65213152`** / date **`2026-12-06`**; the **tag cell stays
+> `PENDING`** (no tag exists).
 > **Contents by reference:** `COMPONENT-BIND-INCREMENTAL` (gate
 > `docs/specs/rp6-component-binding-review.md`; spec `docs/specs/component-bind.md`; red set
 > `tests/unit/component-bind.test.ts` RP6-R1..R17, 20/20) **plus** the never-published **0.6.2**
