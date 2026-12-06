@@ -485,7 +485,7 @@ function fabricatedArms(e: GrowthEnvelope): FabricatedArm[] {
       q: e.highTotal / e.lowTotal, deriv: totalDeriv,
     },
     {
-      arm: 'per-node', fabricated: 2, label: 'a per-node ratio not derived from pass2-ratio ÷ the node multiple (2.00)', text: e.text.perNode,
+      arm: 'per-node', fabricated: 3, label: 'a per-node ratio not derived from pass2-ratio ÷ the node multiple (3.00)', text: e.text.perNode,
       q: e.pass2Ratio / e.nodeMultiple, deriv: ratioDeriv,
     },
     {
@@ -493,7 +493,7 @@ function fabricatedArms(e: GrowthEnvelope): FabricatedArm[] {
       q: e.bound / e.pass2Ratio, deriv: ratioDeriv,
     },
     {
-      arm: 'margin', fabricated: 1, label: 'a stale margin left over from a 10× ratio (1.00)', text: e.text.margin,
+      arm: 'margin', fabricated: 2, label: 'a stale margin from a 5× ratio (2.00)', text: e.text.margin,
       q: e.bound / e.pass2Ratio, deriv: ratioDeriv,
     },
   ]
