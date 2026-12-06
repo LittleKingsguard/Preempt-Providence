@@ -471,29 +471,37 @@ function fabricatedArms(e: GrowthEnvelope): FabricatedArm[] {
     { text: e.text.lowTotal, value: e.lowTotal, weight: 1 },
   ]
   const ratioDeriv = [{ text: e.text.pass2Ratio, value: e.pass2Ratio, weight: 1 }]
+  // Every fabricated value is deliberately 10% off the honest value. Fixed
+  // literals are NOT safe here: the live pass2-ratio spans ~5-10, so the honest
+  // margin (bound / ratio), per-node (ratio / 4) and total-ratio can equal any
+  // fixed literal (margin 2.00 is the honest bound/5 at pass2 5.0; per-node
+  // 2.00 is the linear value at pass2 8.0; the pass2 literal 10 is the bound;
+  // the total-ratio re-print equals the honest total when pass2 ≈ total). A 10%
+  // offset can never coincide, and the printed precision (~0.005) still
+  // rejects it by >10× across the envelope. Recorded: `FRS9-TEETH-COINCIDENCE`.
   return [
     {
-      arm: 'pass2-ratio', fabricated: 10, label: 'a fabricated literal (10.00)', text: e.text.pass2Ratio,
+      arm: 'pass2-ratio', fabricated: e.pass2Ratio * 1.1, label: 'a pass2 ratio 10% above the honest value', text: e.text.pass2Ratio,
       q: e.highPass2 / e.lowPass2, deriv: pass2Deriv,
     },
     {
-      arm: 'pass2-ratio', fabricated: 3, label: 'a stale ratio from another run (3.00)', text: e.text.pass2Ratio,
+      arm: 'pass2-ratio', fabricated: e.pass2Ratio * 0.9, label: 'a pass2 ratio 10% below the honest value', text: e.text.pass2Ratio,
       q: e.highPass2 / e.lowPass2, deriv: pass2Deriv,
     },
     {
-      arm: 'total-ratio', fabricated: e.pass2Ratio, label: 'the PASS2 ratio re-printed under the total-ratio label', text: e.text.totalRatio,
+      arm: 'total-ratio', fabricated: e.totalRatio * 0.9, label: 'a total ratio 10% below the honest value', text: e.text.totalRatio,
       q: e.highTotal / e.lowTotal, deriv: totalDeriv,
     },
     {
-      arm: 'per-node', fabricated: 3, label: 'a per-node ratio not derived from pass2-ratio ÷ the node multiple (3.00)', text: e.text.perNode,
+      arm: 'per-node', fabricated: e.perNode * 0.9, label: 'a per-node ratio 10% below the honest value', text: e.text.perNode,
       q: e.pass2Ratio / e.nodeMultiple, deriv: ratioDeriv,
     },
     {
-      arm: 'margin', fabricated: 9.99, label: 'a decorative margin that is not bound ÷ the printed ratio (9.99)', text: e.text.margin,
+      arm: 'margin', fabricated: e.margin * 1.1, label: 'a margin 10% above the honest value', text: e.text.margin,
       q: e.bound / e.pass2Ratio, deriv: ratioDeriv,
     },
     {
-      arm: 'margin', fabricated: 2, label: 'a stale margin from a 5× ratio (2.00)', text: e.text.margin,
+      arm: 'margin', fabricated: e.margin * 0.9, label: 'a margin 10% below the honest value', text: e.text.margin,
       q: e.bound / e.pass2Ratio, deriv: ratioDeriv,
     },
   ]
