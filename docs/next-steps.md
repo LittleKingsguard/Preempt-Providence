@@ -12,8 +12,8 @@ to pick up next.
 
 > `package.json`/`package-lock.json` are **0.7.0**. The release row (`docs/releases.md` 0.7.0) and the
 > index row (`docs/decisions.md` `RELEASE-0.7.0`) record the release commit
-> **`213f142851a829bd0f0320b5a78d824e65213152`** / date **`2026-12-06`**; the **tag cell stays
-> `PENDING`** (no tag exists).
+> **`213f142851a829bd0f0320b5a78d824e65213152`** / date **`2026-12-06`**; the tag **`v0.7.0`** is created (annotated object
+> `ef568778e2b0c430c3d9fd31ae870454a2d3d587`); the publish is OWED.
 > **Contents by reference:** `COMPONENT-BIND-INCREMENTAL` (gate
 > `docs/specs/rp6-component-binding-review.md`; spec `docs/specs/component-bind.md`; red set
 > `tests/unit/component-bind.test.ts` RP6-R1..R17, 20/20) **plus** the never-published **0.6.2**
@@ -24,9 +24,10 @@ to pick up next.
 > `FRS9-PRINTED-WINDOW-UNDERCOUNT` class — re-run green at 8.63×, weakest arm 25.2×); `typecheck`
 > clean; `demo:smoke` **SMOKE OK** (growth guard 8.31×, margin 1.20×); `npm pack` **111 files /
 > 314,814 B / shasum `aaa3d39e…` / 0 docs entries**; the tarball install-test imports the barrel +
-> `core/node.js` at `0.7.0`. **OWED AT THE CUT (item 12, same pass):** commit, annotated tag
-> `v0.7.0`, fill the three `PENDING` cells (tag / full 40-char commit / commit date), then publish
-> with `--otp` or an Automation token (the account is `auth-and-writes`). **Downstream `RP-6` remains
+> `core/node.js` at `0.7.0`. **CUT STATUS:** commit ✅ (`213f142851a829bd0f0320b5a78d824e65213152`), annotated tag
+> `v0.7.0` ✅ (object `ef568778e2b0c430c3d9fd31ae870454a2d3d587`), the three provenance cells filled ✅;
+> **PUBLISH OWED** — run `npm publish --otp=<code>` (or use an Automation token; the account is
+> `auth-and-writes`). **Downstream `RP-6` remains
 > OPEN** (`flatNodes` → op mapping, topology, `mirrorForest` parity, the proof row).
 
 ## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — TAGGED, **PUBLISH SUPERSEDED BY 0.7.0 (2026-12-06)**; landing-review findings closed; R-c is the only residual)
