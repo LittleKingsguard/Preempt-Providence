@@ -48,5 +48,13 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     testTimeout: 5000,
+    // ORD-P1 in tests/unit/render.test.ts is a RATIO-based timing pin: the
+    // parallel unit files contend for the host and inflate the d12 measurement
+    // (observed 28.44 ms vs the `small × 8` bound 20.25 ms at load 5.62/6
+    // cores). Serialising file execution removes the contention without
+    // changing the assertion, the bound or the timeout; the smoke phase is
+    // already serial (`vitest.smoke.config.ts`). Recorded: defect row
+    // `ORD-P1-PARALLEL-LOAD`, decisions `NO-CLONE-TEST-PHASE-ISOLATION`.
+    fileParallelism: false,
   },
 })
