@@ -7,7 +7,7 @@ specified but not implemented, and speculative proposals (design constraints
 recorded, no commitment). When an item lands, it moves to `docs/decisions.md`
 or `docs/defects.md` (or the specs) and is removed here.
 
-## ✎ RESOLVED 2026-12-01 — `AN-51` shape `(d)`: the `css.style` state boundary implemented; cut as `0.6.2` (TAGGED, PUBLISH OWED — **✎ 0.7.0 SUPERSEDES THE 0.6.2 PUBLISH, 2026-12-06**)
+## ✎ RESOLVED 2026-12-01 — `AN-51` shape `(d)`: the `css.style` state boundary implemented; cut as `0.6.2` (✅ PUBLISHED 2026-12-01 — registry-verified 2026-12-06)
 
 **The six gate questions are ANSWERED by the owner's recorded defaults** and the implementation landed
 (declared domain normalised at the state boundary; `{}` → `''`, EMPTY-OWNER-harmonised; `--x` in-domain and

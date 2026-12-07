@@ -8,6 +8,19 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
+## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
+
+> `package.json`/`package-lock.json` are **0.7.1**. The release row (`docs/releases.md` 0.7.1) and the
+> index row (`docs/decisions.md` `RELEASE-0.7.1`) are written with **`PENDING`** provenance.
+> **Contents by reference:** `STATE-MEMO-STRUCTURAL-EPOCH` (spec `docs/specs/state-memo.md`; gate
+> `docs/specs/d33-state-memoization-review.md`; red set `tests/unit/state-memo.test.ts` SC-1..SC-16,
+> 16/16; contract prose `contract.md`/`node.md` amended). **Pre-flight:** phase A **96 files / 1574
+> passed + 9 skipped**, phase B **14/14**; `typecheck` clean; `demo:smoke` exit 0 (growth guard
+> 8.39×, margin 1.19×); `npm pack` **115 files / 317,781 B / shasum `48d0afdc…` / 0 docs**; the
+> tarball install-test imports the barrel + `core/node.js` at `0.7.1`. **OWED AT THE CUT (item 12,
+> same pass):** commit, annotated tag `v0.7.1`, fill the three `PENDING` cells, then `npm publish
+> --otp=<code>` (the account is `auth-and-writes`).
+
 ## ✎ PREPARED 2026-12-06 — `0.7.0` (the `component-bind` minor; NOT TAGGED/PUBLISHED)
 
 > `package.json`/`package-lock.json` are **0.7.0**. The release row (`docs/releases.md` 0.7.0) and the
@@ -30,7 +43,7 @@ to pick up next.
 > `auth-and-writes`). **Downstream `RP-6` remains
 > OPEN** (`flatNodes` → op mapping, topology, `mirrorForest` parity, the proof row).
 
-## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — TAGGED, **PUBLISH SUPERSEDED BY 0.7.0 (2026-12-06)**; landing-review findings closed; R-c is the only residual)
+## ✎ LANDED 2026-12-01 — `AN-51` / `CSS-STYLE-OBJECT-STATE-BOUNDARY` (the `(d)` state-boundary normaliser implemented; cut as `0.6.2` — ✅ PUBLISHED 2026-12-01 (registry-verified 2026-12-06); landing-review findings closed; R-c is the only residual)
 
 > **The report** (`Provident-Electron/…/an51-ssr-css-style-object-handoff-2026-12-01.md`) is CONFIRMED on
 > the symptom and WRONG on the scope: a managed `css.style` OBJECT answers `applied` and renders nothing —
@@ -44,7 +57,7 @@ to pick up next.
 > needs two arms — SSR has no `css:style` branch), `(c)` refuse-only **REJECT as the fix**. **Ship `(d)`**:
 > ONE total helper (`src/core/style.ts`) applied at `Node.compileLocal`'s css merge (the sole writer of
 > `pass1`) + the emit payload arms, with `parseStyle` preserving `--x`.
-> **IMPLEMENTED — the `(d)` contract (cut as `0.6.2`; TAGGED, PUBLISH OWED — ✎ SUPERSEDED BY 0.7.0, 2026-12-06 — `package.json` is `0.6.2`,
+> **IMPLEMENTED — the `(d)` contract (cut as `0.6.2`; ✅ PUBLISHED 2026-12-01 (registry-verified 2026-12-06) — `package.json` is `0.6.2`,
 > the release commit is tagged `v0.6.2`, and the `docs/releases.md` row's registry cells read NOT
 > PUBLISHED — the publish stopped at `EOTP` (2FA auth-and-writes; `npm whoami` is green) on 2026-12-01)** (`docs/specs/an51-css-style-object-review.md` §"LANDED 2026-12-01" +
 > §"LANDING-REVIEW CLOSURE"; decision `docs/decisions.md` `CSS-STYLE-STATE-BOUNDARY`; defect rows FIXED).
