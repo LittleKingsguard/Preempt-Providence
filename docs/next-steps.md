@@ -841,6 +841,17 @@ contents are `UNVERIFIED` in their own rows (they are not restated here).
 > documented pass-2 slice isolation, the `focusNodeId` warning scoping, per-node `state`
 > emission, the supersession contract at `:699-703` and the handler-in-flush interplay at
 > `:708`) ⇒ **spec + three-agent gate (AGENTS.md item 9) + TDD; do NOT land it silently.**
+> **✎ GATED 2026-12-06 — PARK (`docs/specs/r2-dirty-coalescing-review.md`).** The union is a
+> semantic redefinition of family-mode pass-2, not a parity optimization (S1–S8: the
+> `valueRecord` drop, the slice-wide gates, `fallbackTermination`, last-wins, the
+> `after-compile` interleave, the placement skip). The downstream **pays twice** (its own
+> 41-compile loop + the queued engine flush). The 8.97× is an oracle model; the only measured
+> redundancy is 12.4× visits. **Stage 0 (authorized now):** measure dirty-per-flush, the
+> union-vs-per-focus diff, the union cost with its own builder, and the downstream split — no
+> release. **Stage 1:** path/placement member dedupe (`0.7.1`) only if a multi-dirty path flush
+> is measured; re-pin `path-fork-e2e.test.ts:400/:437`. **Stage 2:** family union (`0.8.0`) only
+> on an owner semantic ruling and if it beats R3. **No new `markDirty`** — `Node.markDirty(scope)`
+> already exists; fold a sync entry into the pending `Supervisor.invalidate`.
 > **R3** cheapen slice construction (`src/core/supervisor.ts:51-90`; walk the chain through
 > link anchors, skip the `pathHasTarget` build): ~150-270ms (10-17%). **R4** drop the page's
 > never-subscribed `EventBridge` (`demo/fork-stress.js:84-85`): ~85-100ms (PAGE side; loses

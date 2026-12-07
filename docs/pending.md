@@ -240,3 +240,25 @@ state-resolution hot path" (`D-33`; the host half is `D-491`).
 | Item | Filed (date) | Status / revisit condition | Design constraints recorded |
 | --- | --- | --- | --- |
 | **`Node.state` memoization — the uncached `stateFrom` parent-chain walk** | 2026-12-06 | **GATED 2026-12-06 — PROCEED-AS-RESHAPED** (`docs/specs/d33-state-memoization-review.md`). The reshaped v1: global structural epoch + leaf-module `WeakMap` for `state` + `pathKey`; `destroyed`-first; eight bump sites; `pathKey` getter-only; `state` write-back v1.1; verification mode + source-scan guard; contract amendments. **REVISIT WHEN** a host's render profile shows `stateFrom` dominating (the downstream `D-33` is the first such host: 206 nodes / 41 dirtied / depth 6–10 → 53 ms on one click, 79.29 ms `stateFrom` self time in the CDP press). The host half (the O(N²) census) is fixed at `D-491`; the engine half remains. **Do NOT patch the package downstream** (`D-5`, `D-52`). | The cache MUST key on a **structural epoch** bumped at every state-affecting mutation: anchor add/remove, `Link` add/remove/destroy, `reconcileParentTargets` (the trap: it rewrites `pa.target` and re-homes the child anchor **without** add/remove — `node.ts:2113-2146`), `destroy`, seam materialization. It MUST NOT invalidate on content/props/css/handlers writes, dirty turns or pipeline applies. The epoch lives in a leaf module (no `node ↔ link` cycle). The one-pass resolver is REJECTED (compile materializes seams mid-slice); the `state` in-walk write-back is a measured v1.1, and `pathKey` must never be written back (start-dependent on a cycle). `pathKey` is in scope under the same epoch (30.5 ms vs 74.4 ms on the d12 profile). Contract amendment: `contract.md:208` / `node.md:156/214/291/420`. Red tests: stale-after-reparent, stale-after-attach/detach, no-invalidate-on-content, seam materialization, destroyed, cross-graph, output parity against the uncached walk. Version `X.X.Y` (patch) if parity holds. |
+
+## PARKED 2026-12-06 — `R2`: per-generation dirty-set coalescing (gate verdict PARK; measurement-first)
+
+**Appended at EOF deliberately** — inserting into an earlier table shifts every
+`docs/pending.md:<line>` anchor cited across the corpus (the repo's own
+`STALE-RESOLVE-ANCHORS` class). **Status: PARKED 2026-12-06 — gate verdict
+PARK** (`docs/specs/r2-dirty-coalescing-review.md`, three-agent, AGENTS.md
+item 9). The union compile is a semantic redefinition of family-mode pass-2,
+not a parity optimization; the downstream pays twice (its own 41-compile loop
+plus the queued engine flush); the 8.97× is an oracle model (the only measured
+redundancy is 12.4× visits). **Stage 0 (authorized now, no release):** measure
+the dirty-per-flush histogram, the union-vs-per-focus deep diff, the union cost
+with its own builder, and the downstream split. **Stage 1:** path/placement
+member dedupe (`0.7.1`) only if a multi-dirty path flush is measured; re-pin
+`path-fork-e2e.test.ts:400/:437`. **Stage 2:** family union (`0.8.0`) only on an
+owner semantic ruling and only if it beats R3. **No new `markDirty`** —
+`Node.markDirty(scope)` already exists for the sweep; a synchronous entry
+should fold into the pending `Supervisor.invalidate`.
+
+| Item | Filed (date) | Status / revisit condition | Design constraints recorded |
+| --- | --- | --- | --- |
+| **R2 — per-generation dirty-set coalescing / `markDirty`/`compileDirty`** | 2026-12-06 | **PARKED — gate verdict PARK.** Revisit if Stage 0 measures a multi-dirty flush on a real page: path-mode → Stage 1; family-mode → the owner's semantic ruling + Stage 2 spec. If every flush is single-dirty, close R2-A as inapplicable. | The spec MUST name exactly one algorithm: (A) union compile, (B) per-node first-writer memo, (C) identity-keyed memo, (D) host-side union probe, (E) path/placement member dedupe. "Check off when crossed" is B, not A. The union changes `hasAnyTarget`/`consumedNames`/`seamConsumedNames` (`node.ts:1280-1331`), so it can drop a `valueRecord` the per-focus compile emitted; `fallbackTermination` scans the union slice (`resolve.ts:192-201`); `pass2States` is last-wins and unpinned (`supervisor.ts:900-907`; `handoffs-review-11.md:101-103`). The dirty order must be pinned (depth, then id). Per-focus attribution needs every `S_f` for events/warnings, so it cannot skip slice construction. The union builder must be purpose-built (not `focusedSliceFor` × k); `fitReference` rebuilds its slice set per call (`resolve.ts:229-230`). A public sync entry is `X.Y.X`; the family union is `X.Y.X` or `Y.X.X` (owner). Sequence D-33 first; the savings are not additive. |
