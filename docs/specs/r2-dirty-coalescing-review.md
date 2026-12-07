@@ -492,3 +492,35 @@ deterministic union values, this is an `0.8.0` contract change on determinism gr
 measured speed as a side effect; if not, R2-A is dead regardless of speed and only the
 parity-safe path/placement dedupe (Stage 1, if measured) remains. The Stage 0 measurement's
 role is to falsify the **speed claim** and size the side effect — not to decide the semantics.
+
+## ✎ RE-REVIEWED 2026-12-07 — against the incremental-apply benchmark
+
+**Question:** does the new `scripts/measure-incremental-apply.mjs` benchmark
+(the graph built by repeated `ClientAPI.apply` on an existing render, one
+render per level, no `flush()`) change the cost/benefit case recorded above?
+**Probe:** `scripts/measure-r2-union-new-benchmark.mjs`; report
+`docs/probes/r2-union-new-benchmark-2026-12-07.md`. **Verdict: the cost case is
+sharper, the semantic gate is unchanged, R2 stays PARKED.**
+
+- **The shape Stage 0 could not see.** Stage 0's histogram was `[41]` on a
+  synthetic family and recorded "no multi-dirty path flush observed". The
+  sequential-apply shape produces **real multi-dirty generations up to 256
+  nodes in one flush** (d9, per level 1→256). R2's target generation exists as a
+  normal host pattern, not only as a contrived loop.
+- **Measured union-vs-per-focus on the SAME settled dirty set** (medians of 5,
+  alternating arms): 3-4.4× on the compile arm once the generation is large
+  (L6 4.38×, L7 3.00×, L8 3.38× at 256 dirty; ≤1.4× up to 2 dirty).
+- **Still a minority of the flush:** `per-focus − union` is ≈19% / 13% / 14% of
+  the real per-focus flush at L6/L7/L8 (15.6 / 38.9 / 72.9ms) — an upper-bound
+  warm-arm estimate. Slice construction, `materializeSeam`, `recordResolved`,
+  state grouping and the flush machinery are untouched.
+- **The pass-1 freshness memo absorbs part of the old advantage.** Stage 0 ran
+  pre-memo; post-memo both arms re-merge once per dirty node, so the remaining
+  union win is resolution/emission dedup only (which is the 3.4×). The **8.97×
+  oracle remains unsupported**.
+- **Unchanged and still gating:** S1-S8 (a union slice changes every
+  slice-scoped gate; the benchmark's union is *larger* than a focused slice —
+  the whole tree at L8 — so exposure grows with the generation), the downstream
+  "pays twice" ambiguity (the battery has no downstream loop), and the owner's
+  semantic/determinism ruling (`docs/pending.md` `PASS-2-BOUND-CHOICE`). This
+  addendum supplies cost evidence only; it does not rule.
