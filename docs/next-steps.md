@@ -49,7 +49,7 @@ to pick up next.
 > smoke **SMOKE OK** (growth guard **5.82×** vs 10×, margin 1.72×); `npm pack` **119 files / 328,155 B /
 > shasum `c14e8625…` / 0 docs**; install-test imports the barrel (69 exports) + `core/node.js` at `0.8.0`;
 > **`npm publish --dry-run` exit 0**.
-> **CUT STATUS:** commit ✅, tag `v0.8.0` ✅ (object pending the provenance fill), the three provenance cells
+> **CUT STATUS:** commit ✅ (`e7be453…`), tag `v0.8.0` ✅ (object `7d84eb4…`), the three provenance cells
 > filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
 
 ## ✎ PREPARED 2026-12-07 — `0.7.2` (the pass-1 freshness patch; TAGGED, PUBLISH OWED)
