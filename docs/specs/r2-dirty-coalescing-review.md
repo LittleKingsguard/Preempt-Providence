@@ -73,17 +73,49 @@ cost beats R3.
 
 | # | Divergence | Evidence |
 |---|---|---|
-| S1 | **Emitted set changes.** Dirty `X` = runtime `valueRecord` with `source "a"`, no target anywhere in `S_X`; dirty `Y` has `target "a"` in a disjoint subtree. `S_X`: `hasAnyTarget=false` ⇒ `X` is actionable and emits (`node.ts:1386`, `1407-1412`). `S_U`: `hasAnyTarget=true`, `consumedNames={"a"}` ⇒ `isResolutionParticipant(X)` true (`:1289-1294`) ⇒ `seamExempt=false`, `valueRecord` ⇒ warn + `continue` (`:1392-1402`). `X` is **dropped**, its `state` event disappears (focus filter `supervisor.ts:911-912`), and its `resolvedStates` entry goes stale (`:759-765` only writes grouped members). | `node.ts:1280-1331,1386-1402`; `supervisor.ts:759-765,911-912` |
-| S2 | **Slice-wide gates change the focus itself**, not only non-focus nodes: `hasAnyTarget`, `consumedNames`, `isResolutionParticipant`, `seamConsumedNames` are computed over the whole slice. | `node.ts:1280-1288,1318-1331` |
-| S3 | **`fallbackTermination` scans the whole slice** and its scan order is slice-array order, so a provider outside `S_f` can turn `none` into `term` or change the drop reason. | `resolve.ts:192-201` |
+| S1 | **Emitted set changes.** Dirty `X` = runtime `valueRecord` with `source "a"`, no target anywhere in `S_X`; dirty `Y` has `target "a"` in a disjoint subtree. ✎ **RECLASSIFIED 2026-12-07 — a GATE-SCOPE requirement, not an inherent divergence:** `Y` cannot resolve `X` (disjoint ⇒ unreachable, `resolve.ts:205-248`), so the union's slice-wide `consumedNames` is a FALSE POSITIVE; a reachability-scoped consumption set makes the disposition identical to per-focus. `S_X`: `hasAnyTarget=false` ⇒ `X` is actionable and emits (`node.ts:1386`, `1407-1412`). `S_U`: `hasAnyTarget=true`, `consumedNames={"a"}` ⇒ `isResolutionParticipant(X)` true (`:1289-1294`) ⇒ `seamExempt=false`, `valueRecord` ⇒ warn + `continue` (`:1392-1402`). `X` is **dropped**, its `state` event disappears (focus filter `supervisor.ts:911-912`), and its `resolvedStates` entry goes stale (`:759-765` only writes grouped members). | `node.ts:1280-1331,1386-1402`; `supervisor.ts:759-765,911-912` |
+| S2 | **Slice-wide gates change the focus itself**, not only non-focus nodes: `hasAnyTarget`, `consumedNames`, `isResolutionParticipant`, `seamConsumedNames` are computed over the whole slice. ✎ **same reclassification as S1:** the gates must be resolution-reachability-scoped in a union; slice membership is not reachability. | `node.ts:1280-1288,1318-1331` |
+| S3 | **`fallbackTermination` scans the whole slice** and its scan order is slice-array order, so a provider outside `S_f` can turn `none` into `term` or change the drop reason. ✎ **RECLASSIFIED 2026-12-07 — a DIAGNOSTICS-scope item:** it changes the drop REASON only (never a resolved hit); a reachability-scoped fallback removes even that. | `resolve.ts:192-201` |
 | S4 | **No parity oracle exists for a multi-dirty flush.** `pass2States`/`resolvedStates` are *replaced per node per focus* in `pass2Dirty` insertion order (`Set`, `supervisor.ts:831,862,900-907`), so the "expected" ancestor value is a function of op arrival order. The hazard is recorded only in a gate record and a code comment, with **two** failure modes: root-last = one whole-tree compile; leaf-last = the documented multi-provider arm loss. | `supervisor.ts:900-902`; `handoffs-review-11.md:101-103` |
 | S5 | **`after-compile` interleaving.** Today: compile → store → `after-compile` → events, per dirty node (`:898-923`); a handler mutating a later dirty node is visible to that node's compile. Under one union, all compiles precede all phases, so the mutation defers to the next flush. ✎ **WITHDRAWN AS A BLOCKER 2026-12-07** — same-flush `after-compile` mutation visibility is **not** a supported guarantee (`docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**); the union's deferral is not a contract change. | `supervisor.ts:898-923`; `handlers.ts:26-29,91-94`; `docs/specs/handlers.md` §4 |
 | S6 | **Placement skip vs `after-render`.** A placement-irrelevant node `continue`s before compile/`after-compile`/events (`:883-888`) but still gets `after-render` from the second loop over the original `dirty` (`:936-939`). A union must reproduce both halves. | `supervisor.ts:883-888,936-939` |
 | S7 | **Destroy/mint mid-pass.** Today the loop rechecks `!destroyed` before compiling (`:866-869`); a union has already compiled a node a later handler destroys, and cannot see one it mints. ✎ **the MUTATION half is WITHDRAWN with S5 (2026-12-07)**; the remaining requirement is robustness — the union must not crash on / resurrect a node destroyed during the flush, not parity with an unsupported same-flush destroy ordering. | `supervisor.ts:866-869,936-939` |
 | S8 | **Warning scoping has no union analogue.** `shouldWarn` is one id (`node.ts:1166-1167`); with one `focusNodeId` the other foci are silenced, with none every non-focus member warns. `CompileResult.warnings` is returned but never consumed by the supervisor, so there is no post-hoc replay channel. | `node.ts:1166-1167,1170-1175`; `supervisor.ts:898` |
 
-S1/S2 are the decisive ones: they change **which nodes exist in the render**, not merely an
+S1/S2 are the decisive ones **for the naive union as literally written** (`compile(⋃ focusedSlice)`
+with the existing slice-wide gates): they change **which nodes exist in the render**, not merely an
 ancestor's arm count.
+
+**✎ CORRECTED 2026-12-07 — the owner's two resolution invariants dissolve S1/S2/S3 as *inherent*
+semantic divergences:**
+
+1. **A provider renders whether or not it has a target.** Already the contract for authored
+   providers (`node.ts:1471-1493`: the target-gated branch only `continue`s for
+   `node.valueRecord === true`; every authored provider flows through the ordinary emit branch —
+   `VALUE-PROVIDER-RENDER-DISPOSITION` C1). The *only* target-dependent disposition in the engine
+   is the runtime-minted value-record residual (C2/C3).
+2. **Resolution is path-scoped, so a disjoint consumer never consumes a provider.** `fitReference`
+   searches own providers → **in-slice descendants** → the **ancestor chain** → the fallback
+   (reason only) (`src/core/resolve.ts:205-248`). A consumer `Y` reaches a provider `X` only when
+   `X` is an ancestor of `Y` or inside `Y`'s subtree. In S1's geometry the two are disjoint, so `Y`
+   **cannot** resolve `X`; the union's `consumedNames` marks `X` consumed purely because both are
+   slice members — a **gate-scope defect of the naive union**, not a property of coalescing.
+
+**Therefore the union's contract must carry a reachability-scoped consumption/seam set** (per focus,
+or derived from the resolution's own hits). With that, a runtime value record is dropped only when a
+**reachable** consumer resolved it — identical to per-focus — and S1/S2/S3 stop being blockers. The
+open design cost is how cheaply that scoped set is computed once per union (the resolver already
+produces the hits; a reverse provider→consumed map is the natural source).
+
+**What S4 becomes under the same invariants:** the union is the **correct** answer, and the current
+per-focus store is the artifact. A focused slice for a leaf `L` contains `L`'s ancestors but not
+their other subtrees, so when the loop compiles an ancestor `A` *inside* `L`'s slice, `A`'s
+descendant-provider resolution is missing `L`'s siblings; the flush then stores that partial state
+for `A` (`pass2States`/`resolvedStates` replace per node), and the last writer (op-arrival order)
+decides `A`'s emitted arms — the recorded multi-provider arm loss (`handoffs-review-11.md:101-103`).
+The union's full context restores `A`'s correct resolution. So S4 is **not** "union changes
+resolution"; it is "today's stored ancestor value is order-dependent and partial — fix it with the
+union or with an order pin / a do-not-overwrite rule, but do not call the partial value parity".
 
 ---
 
@@ -530,11 +562,18 @@ sharper, the semantic gate is unchanged, R2 stays PARKED.**
   deferring those writes is not a contract change. The acceptance cases R2-S6/S8
   are re-scoped to the documented non-guarantee + robustness; S7 keeps only
   "do not crash on / resurrect a destroyed node".
-- **Still gating:** **S1/S2** (the emitted set — a slice-consumed runtime
-  `valueRecord` that rendered per-focus can disappear in the union),
-  **S3/S4** (slice-order resolution/fallback + the determinism/order pin),
-  **S6** (the placement-skip half must still run `after-render`), **S8**
-  (warning scoping has no union analogue), the downstream "pays twice"
-  ambiguity (the battery has no downstream loop), and the owner's
+- **Reclassified 2026-12-07 (owner invariants): S1/S2/S3 are GATE-SCOPE requirements, not
+  inherent divergences.** A provider renders regardless of targets (authored providers already
+  do; only the runtime value-record residual is target-gated), and resolution is reachability-
+  scoped (`resolve.ts:205-248`), so a disjoint consumer never consumes a provider. The union must
+  carry a reachability-scoped consumption/seam set instead of inheriting the slice-wide gates;
+  with that, the disposition matches per-focus exactly.
+- **S4 flips:** the union is the *correct* deterministic answer; the per-focus store overwrites an
+  ancestor with a leaf's partial-slice state (the recorded multi-provider arm loss). The remaining
+  choice is union vs an order pin / do-not-overwrite rule — not "union vs parity".
+- **Still gating:** **S6** (the placement-skip half must still run `after-render`), **S8**
+  (warning scoping has no union analogue), the **value-record question** (does "providers render
+  whether or not they have a target" retire the C2/C3 residual drop entirely?), the downstream
+  "pays twice" ambiguity (the battery has no downstream loop), and the owner's
   semantic/determinism ruling (`docs/pending.md` `PASS-2-BOUND-CHOICE`). This
   addendum supplies cost evidence only; it does not rule.
