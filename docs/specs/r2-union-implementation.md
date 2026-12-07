@@ -1,0 +1,183 @@
+# R2 union — implementation contract (branch `r2-union`)
+
+Status: **GO (owner 2026-12-07)** — `docs/decisions.md` `R2-UNION-GO`. This is
+the implementation contract for the family-mode union. It is a **branch**
+change: `main` stays untouched until the branch is green. **No version bump.**
+
+Gate record: `docs/specs/r2-dirty-coalescing-review.md` (§2.1-§2.3, the
+2026-12-07 addenda). Cost evidence:
+`docs/probes/r2-union-new-benchmark-2026-12-07.md`. Skip prerequisite:
+`docs/defects.md` `PLACEMENT-SKIP-STILL-RENDERS`.
+
+## 1. Non-negotiable invariants
+
+1. **The per-focus path is byte-identical.** With a single focus (no union),
+   `runPass2AndFlush` must produce exactly the states, events and phase calls it
+   produces today. The union is additive.
+2. **No public API change.** `Node.compile`'s options, `CompileResult`,
+   `CompiledState`, `ClientAPI` and `src/index.ts` are unchanged. The focus set
+   and the silenced count live in a **leaf module** (the `state-cache.ts`
+   precedent: no index export).
+3. **Resolution is reachability-scoped** (a disjoint consumer never consumes a
+   provider). Applies to the union path only; the per-focus path keeps its
+   slice-wide gates.
+4. **A skipped placement node is not updated** (owner ruling): no
+   `pass2States`/`resolvedStates`/`__setResolved` write (even as another focus's
+   context), no render, no events, no `after-compile`, **no `after-render`**.
+5. **No test is weakened.** A genuinely wrong test is reported, not edited to
+   pass. Wall-clock assertions are not introduced.
+
+## 2. Design
+
+### 2.1 Reason-aware dirty tracking + pinned order (B1, B3)
+
+- `Supervisor` keeps `pass2Dirty: Set<NodeId>` and adds
+  `nonPlacementDirty: Set<NodeId>`.
+- `markPass2(id, trigger?)`: with a trigger → `pendingTriggers.set(id, trigger)`;
+  without → `nonPlacementDirty.add(id)`. (A node can be in both.)
+- At the start of `runPass2AndFlush`:
+  - snapshot + clear `pass2Dirty`; snapshot + clear `nonPlacementDirty`;
+  - order the dirty ids by **ancestor depth ascending, then id**
+    (`depth = number of parent hops`; compute once into a map);
+  - the same order drives the compile groups, `after-compile`, event pushes and
+    `after-render`.
+
+### 2.2 Skip pre-pass (B1 / the held defect)
+
+Before **any** compile, and against the **pre-flush** `resolvedStates`
+snapshot:
+
+```
+skip = { id in ordered :
+          node exists && !node.destroyed &&
+          trigger = pendingTriggers.get(id), trigger?.kind === 'placement' &&
+          node.anchors.some(a => a.role === 'content') &&
+          !nonPlacement.has(id) &&
+          placementChangeIrrelevant(node, activePlacementOf(resolvedStates.get(id) ?? []), trigger.linkName) }
+```
+
+Then **delete every ordered id from `pendingTriggers`** (consume up front;
+leaving one keeps `hasPendingWork()` true). A skipped node never enters the
+compile loops, the grouped store, the phase loops or the event pushes.
+
+### 2.3 Partition (B2)
+
+Survivors = ordered minus skip minus destroyed/missing. With
+`compileMode === 'family'`:
+
+- **union group** = survivors that are **not** placement-routed
+  (`!node.anchors.some(a => a.role === 'content')`);
+- **placement group** = survivors that **are** placement-routed → each keeps
+  `node.compilePath()` (node-local, E2E-2).
+
+With `compileMode === 'path'`: every survivor keeps `compilePathSlice(node)`
+(Stage 1 is later; do not coalesce path mode).
+
+### 2.4 The union compile
+
+- Build `unionSlice` = the union of `focusedSliceFor(node)` over the union
+  group, **ordered by depth then id** (dedupe by id).
+- Set the leaf module's focus set to the union group's ids, call
+  `unionGroup[0].compile(unionSlice)` **once**, then clear the focus set.
+- `groupByNode(cr.actionable)` → **delete every skip id** (defensive; they are
+  not in the union group but may be context members) → store
+  (`pass2States`, `storeResolved`, `__setResolved`).
+- Placement group: per node, `node.compilePath()`, same grouped store.
+- Path mode: per node as today.
+
+### 2.5 Phases, events, after-render
+
+After all compiles and stores:
+
+- for each survivor **in pinned order**: `runPhaseOnNode('after-compile', node)`;
+  push that survivor's `state`/`diagnostic` events from its compile result
+  (union: filter `cr.actionable` by `nodeId`; placement/path: the per-node
+  result) — **exactly the existing event payloads and order**;
+- `events.flush(tick)`;
+- for each survivor in pinned order, `!destroyed` → `after-render`.
+
+Skipped nodes get none of these. The broader phase READ view (all survivors'
+fresh states) is accepted (`R2-UNION-GO`); mutations remain unsupported.
+
+### 2.6 Focus module (B5)
+
+New leaf `src/core/compile-focus.ts` (types-only imports; no index export):
+
+```
+setCompileFocus(ids: ReadonlySet<NodeId> | null): void
+compileFocus(): ReadonlySet<NodeId> | null
+bumpSilencedWarnings(n = 1): void
+takeSilencedWarnings(): number   // read-and-reset
+resetCompileFocusForTests(): void
+```
+
+`Node.compile`'s `shouldWarn(node)` becomes: if `compileFocus() !== null` →
+`focus.has(node.id)`; else today's `focusNodeId` logic (unchanged). At every
+warning site gated by `shouldWarn`, a suppressed warning calls
+`bumpSilencedWarnings()` — the **occurrence** count, independent of the
+module-level dedup. `Supervisor` gets an additive
+`takeSilencedWarnings(): number`.
+
+### 2.7 Reachability-scoped gates (S1/S2/S3)
+
+Active **only when `compileFocus() !== null`** (the union compile). The
+per-focus path keeps today's `hasAnyTarget` / `consumedNames` /
+`isResolutionParticipant` / `seamConsumedNames` computation byte-identically.
+
+- Build `targetsByName: Map<string, Node[]>` (and a seam variant) once from the
+  union slice's anchors.
+- `related(T, P)` = `T` is an ancestor of `P` **or** `T` is in `P`'s subtree
+  (walk `T`'s parent chain for the descendant case, `P`'s for the ancestor
+  case; stop at the slice root).
+- A runtime `valueRecord` `X` (name `a`) is **consumed** iff ∃ target
+  `T ∈ targetsByName[a]` with `related(T, X)`; only then may it be dropped +
+  warned. The same relation scopes the seam set.
+- `fallbackTermination` is given the same relation: only a path-related
+  provider can supply a drop reason; a disjoint provider does not change
+  `none`→`term`.
+
+Complexity: O(valueRecords × targets(name) × depth). Acceptable for v1; note it
+in the source comment. Do not change the per-focus path.
+
+## 3. Red list (write first, run, report red)
+
+`tests/unit/r2-union.test.ts` (or `tests/integration/` if the fixtures need a
+real supervisor):
+
+- **R2-U1** (S1) two dirty nodes: `X` a runtime `valueRecord` providing `"a"`,
+  no reachable consumer; `Y` has a target `"a"` in a **disjoint** subtree →
+  union keeps `X` rendered, **no** `value-record-drop`, `X` stays in
+  `takePass2States`; a per-focus control with `Y`'s slice shows today's
+  behavior.
+- **R2-U2** (S2) the focus's own disposition is unchanged by a disjoint
+  consumer of its name.
+- **R2-U3** (S3) a disjoint provider does not change a consumer's drop reason;
+  a reachable (ancestor/subtree) provider still does.
+- **R2-U4** (S4/order) a multi-dirty flush produces the **same** `pass2States`
+  map (keys + values) for reversed insertion orders; the union's stored
+  ancestor value equals a full-tree `compile(allNodes)` oracle for the same
+  node.
+- **R2-U5** (skip) irrelevant placement trigger: no state event, no
+  `after-compile`, **no `after-render`**, stored states unchanged, absent from
+  `takePass2States`, no re-emit.
+- **R2-U6** (skip reasoning) a node dirtied by an irrelevant placement change
+  **and** a content write still updates; `chosenName === null` still updates.
+- **R2-U7** (skip snapshot) two dirty placement nodes whose states would refresh
+  each other decide from the pre-flush snapshot, in both insertion orders.
+- **R2-U8** (partition, B2) one family non-placement dirty node + one
+  placement-routed dirty node + (path mode) one path dirty node in one flush:
+  each compiled by its own path; the union has only the first.
+- **R2-U9** (S8) union focus set: survivors warn, non-survivors are silenced and
+  the silenced count reflects the suppressed occurrences; `takeSilencedWarnings`
+  resets.
+- **R2-U10** (parity) per-focus behavior is byte-identical: a single-focus flush
+  produces the same states/events/phases as `main` (capture the current
+  behavior in the test before the change).
+
+## 4. Green gate
+
+- Target suite green; then `npm test` (phases A + B), `npm run typecheck`,
+  `npm run demo:smoke` (record the growth ratio and any host-load caveat).
+- If a test genuinely encodes the pre-change behavior, report it and re-point
+  it **with a recorded reason** — never weaken it.
+- Report: red set, implementation summary, green results, any residual.
