@@ -58,10 +58,15 @@ const adapter = new DomAdapter(document.getElementById('app'), { onEvent: handle
 // mutation, untimed before), handlerMs the after-compile bodies, and appends
 // counts diffMinimal's append ops per render — the DOM-churn proxy the shim
 // cannot time directly (browser cost is detach+reinsert per append; RCA:
-// docs/session-defect-review.md "imperative fork-stress").
+// docs/session-defect-review.md "imperative fork-stress"). checksMs times the
+// verification block (`// ---- checks` through the last check) — it runs inside
+// totalMs, so without its own section it lands in `unmeasured` and inflates the
+// harness's profile-residual guard once the engine gets fast enough (the
+// data-family precedent: `demo/fork-stress-data.js` has always exposed it).
+// `runner.summary` stays untimed: it is the documented fixed overhead.
 const PROFILE = {
   loadMs: 0, compileMs: 0, emitMs: 0, diffMs: 0, applyMs: 0,
-  pass2Ms: 0, pageMs: 0, handlerMs: 0, appends: 0,
+  pass2Ms: 0, pageMs: 0, handlerMs: 0, checksMs: 0, appends: 0,
   renderCount: 0, handlerCalls: 0, totalMs: 0,
 }
 const now = () => (globalThis.performance?.now ? performance.now() : Date.now())
@@ -418,6 +423,10 @@ async function main() {
   }
 
   // ---- checks -------------------------------------------------------------
+  // TIMED (checksMs): the verification surface over 2^depth−1 elements is the
+  // page's heavy non-render region and runs inside totalMs — left untimed it
+  // lands in `unmeasured` (the profile-residual guard's operand).
+  const checksT0 = now()
   await runner.check('layer k has exactly 2^k nodes; total (incl. root) = 2^depth − 1', () => {
     const all = allNodes()
     for (let k = 1; k <= depth - 1; k += 1) {
@@ -605,19 +614,21 @@ async function main() {
     }
   })
 
+  PROFILE.checksMs = now() - checksT0
   runner.summary(`Fork Stress — depth ${depth}`)
 
   PROFILE.totalMs = now() - tStart
   const f = (v) => v.toFixed(1)
   PROFILE.coveredMs =
     PROFILE.loadMs + PROFILE.compileMs + PROFILE.emitMs + PROFILE.diffMs +
-    PROFILE.applyMs + PROFILE.pass2Ms + PROFILE.pageMs + PROFILE.handlerMs
+    PROFILE.applyMs + PROFILE.pass2Ms + PROFILE.pageMs + PROFILE.handlerMs +
+    PROFILE.checksMs
   console.log(
     `[fork-stress:profile] depth=${depth} nodes=${2 ** depth - 1} ` +
     `load=${f(PROFILE.loadMs)}ms compile=${f(PROFILE.compileMs)}ms ` +
     `emit=${f(PROFILE.emitMs)}ms diff=${f(PROFILE.diffMs)}ms apply=${f(PROFILE.applyMs)}ms ` +
     `pass2=${f(PROFILE.pass2Ms)}ms pageMs=${f(PROFILE.pageMs)}ms handlerMs=${f(PROFILE.handlerMs)}ms ` +
-    `flush=${flushYields}y/${f(flushIdleMs)}ms work:${f(supervisor.pass2WorkMs())}ms ` +
+    `checks=${f(PROFILE.checksMs)}ms flush=${flushYields}y/${f(flushIdleMs)}ms work:${f(supervisor.pass2WorkMs())}ms ` +
     `renders=${PROFILE.renderCount} handlers=${PROFILE.handlerCalls ?? 0} appends=${PROFILE.appends} ` +
     `covered=${f(PROFILE.coveredMs)}ms total=${f(PROFILE.totalMs)}ms ` +
     `unmeasured=${f(PROFILE.totalMs - PROFILE.coveredMs)}ms`,
