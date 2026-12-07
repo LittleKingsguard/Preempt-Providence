@@ -1,5 +1,6 @@
 import type { Anchor, AnchorOptions, AnchorTarget, LinkConfig, Role } from './types.js'
 import { LinkConfigError } from './errors.js'
+import { bumpStateEpoch } from './state-cache.js'
 
 let linkSeq = 0
 
@@ -106,6 +107,7 @@ export class Link {
         }
       }
     }
+    bumpStateEpoch()
     this.anchors.push(a)
   }
 
@@ -132,6 +134,7 @@ export class Link {
         })
       }
     }
+    bumpStateEpoch()
     this.anchors.splice(idx, 1)
   }
 
@@ -157,6 +160,8 @@ export class Link {
   }
 
   destroy(): void {
+    // Unconditional: the destroy splices BOTH sides, bypassing removeAnchor.
+    bumpStateEpoch()
     const snap = this.anchors.slice()
     this.anchors.length = 0
     for (const a of snap) {

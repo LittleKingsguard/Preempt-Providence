@@ -153,7 +153,7 @@ this register:
 | `id` | `string` | constructor (unique, S3.1 — exact scope in §4.1) | anyone |
 | `base` | `NodeBaseData` (readonly canon) | constructor | `compileLocal` |
 | `layers` | `NodeLayer[]` — **the canon**, may include `AnchorLayer`s (S-R3.8) | `addLayer`/`removeLayer`/`removeLayersForSource`, only inside a `MutationOp` | `compileLocal` |
-| `anchors` | `readonly Anchor[]` — **reconciled materialization** | `compileLocal` reconcile only — **no independent write path** (S1.3/S-R3.8) | pass-2 walks, getters |
+| `anchors` | `readonly Anchor[]` — **reconciled materialization** | written only by the audited structural mutators: `compileLocal` reconcile, `addAnchor`/`removeAnchor`/`orphan`, the layer teardown, and the raw sites listed in §7.2 — each bumps the state epoch (`STATE-MEMO-STRUCTURAL-EPOCH`, `docs/specs/state-memo.md`); host direct writes are out-of-contract | pass-2 walks, getters |
 | `compiled` | `CompiledState | null` (pass-1 cache + last pass-2) | `compileLocal` / `compileRemote` | getters |
 | `dirty` | `ReadonlySet<DirtyScope>` | `markDirty` (ops/compile only) | post-op sweep |
 | `state` | `NodeState` — **derived**, refreshed per `compile(slice)` | nobody (computed) | anyone |
@@ -211,7 +211,7 @@ explicit id.
 
 | Getter | Derivation | Notes |
 | --- | --- | --- |
-| `state: NodeState` | from the node's parent-link: ≤1 `'child'` anchor → its `Link` → the Link's `'parent'` anchor → its `target` (notes §10.1, S-R3.5): target `'component'` ⇒ `prototype`; target `'rootNode'` ⇒ `in-tree`; target a `Node` ⇒ recurse into that node's derivation; no `'child'` anchor or chain reaches no permanent owner ⇒ `unplaced`; post-cascade ⇒ `destroyed` | refreshed per compile; never stored |
+| `state: NodeState` | from the node's parent-link: ≤1 `'child'` anchor → its `Link` → the Link's `'parent'` anchor → its `target` (notes §10.1, S-R3.5): target `'component'` ⇒ `prototype`; target `'rootNode'` ⇒ `in-tree`; target a `Node` ⇒ recurse into that node's derivation; no `'child'` anchor or chain reaches no permanent owner ⇒ `unplaced`; post-cascade ⇒ `destroyed` | **memoized per node per module-global structural epoch** (`src/core/state-cache.ts`); the getter still equals the uncached derivation; `destroyed` is checked first and never memoized. Bumped BEFORE the write at the eight audited structural sites (§7.2/FS-9), never on content/props/css/handlers/hooks writes, dirty/pass-2/sweep scheduling, `Link.setOrder`, or reads; an out-of-contract host structural write may read stale (`docs/specs/state-memo.md`) |
 | `isInTree(): boolean` | `state === 'in-tree'` | the only membership test legal in user code |
 | `parent: Node \| null` | ≤1 `'child'` anchor → its `Link` → the Link's `'parent'` anchor → that anchor's node (S-R2.1); `null` when the target is a system token or no `'child'` anchor exists | O(1) (notes §10.8.4 trade-off 1); `state` disambiguates *why* null |
 | `children: readonly Node[]` | the node's single `'parent'` anchor's family Link → its `'child'` anchors, sorted by `options.priority` (unique per S3.2) | `[]` iff no `'parent'` anchor (SI-2) |
@@ -288,7 +288,7 @@ no-op (S-R2.9).
 | `in-tree` | chain terminates at `'rootNode'` attached directly to the supervisor | fully actionable (the only render-eligible state). **P3 §2.4:** compiled viability is a property of the PATH — the contentNodes token labels its family in-tree (node.ts:213) but terminates the compile walk (family-'in-tree' ≠ compiled viability); a placement-routed node compiles via `compilePath`. **Residual exception (VALUE-PROVIDER-RENDER-DISPOSITION §2 C1/C3/C5, 2026-11-13):** an **authored** provider consumed by name in the compile slice IS actionable and emitted as an element (this row is true for it again — the pre-existing predicate that dropped it violated this clause). The only exception is a **runtime-minted value record** (`Node.valueRecord === true`, the rows-mint family): when it is consumed by name in the slice it is **not** actionable and emits no element, its drop is **warned** (`console.warn` code `value-record-drop`, deduped per `(code, nodeId, name)` per process) and it is **absent from `CompiledResult.dropped`** — FS-1's `dropped`-completeness half is NOT discharged for that class (`R-VPD-4`) |
 | `destroyed` | terminal outcome of the cascade sweep (S1.2); **not** a hand-written tombstone | compile is a no-op returning nothing; mutations rejected (FS-6) |
 
-### 7.2 Transitions (side effects of graph ops — never direct writes, notes §10.1)
+### 7.2 Transitions (side effects of graph ops — the audited structural-write sites, notes §10.1)
 
 | From | To | Trigger |
 | --- | --- | --- |
@@ -302,6 +302,25 @@ no-op (S-R2.9).
 | `prototype` | `unplaced` | `destroy` op dissolves its links (chain to `'component'` gone) |
 | any non-`destroyed` | `destroyed` | **post-op sweep only**: node still resolves to no permanent owner at sweep time (S1.2, S-R2.2/2.3) |
 | `destroyed` | — | terminal; no outgoing transitions |
+
+**The audited structural-write sites (STATE-MEMO-STRUCTURAL-EPOCH, 2026-12-06).** The
+engine mutates the state-bearing graph (anchors, `link`, `target`, the `destroyed` flag)
+only at eight sites, each of which calls `bumpStateEpoch()` **before** its first write:
+
+1. `Link.addAnchor` (`src/core/link.ts`, the push)
+2. `Link.removeAnchor` (`src/core/link.ts`, the splice)
+3. `Link.destroy` (`src/core/link.ts`, both sides; unconditional)
+4. `detachNodeSafe` (`src/core/ops.ts`, the raw splices)
+5. `Node.orphan` (`src/core/node.ts`)
+6. `reconcileParentTargets` (`src/core/node.ts`, `pa.target` + the link re-home)
+7. `Node.markDestroyed` (`src/core/node.ts`, the flag write)
+8. `finalizeDestroyed` (`src/core/registry.ts`, the sweep's flag write)
+
+The list is closed by `tests/unit/state-memo.test.ts` SC-13 (a source-scan over `src/**`)
+and by the `PP_STATE_CACHE_VERIFY=1` recount-on-hit. Content/props/css/handlers/hooks
+writes, `markDirty`/`markRemote`/`markPass2`/`scheduleSweep`, `Link.setOrder`, pipeline
+applies and reads do **not** bump. A host writing the graph directly is out-of-contract
+and may read a stale memoized `state` (FS-9).
 
 ### 7.3 Cascade-destroy (async, S-R2.3, S1.2, S3.3)
 
@@ -417,7 +436,7 @@ fork emitted or dropped (S2.3; locking owned by pipeline.md).
 | FS-6 | any mutating method (`addLayer`/`removeLayer`/`clone`/`destroy`) on a `destroyed` node, or outside an op context | rejected; no layer/graph/cache change |
 | FS-7 | compile-time walk revisits a node or exceeds the depth cap | arm dropped with reason `'loop'`; loop arms log `circular-source` (S-R2.5); depth-cap trips count AS loop. **P3 §1.4 (implemented):** the path-enumeration walk carries a **per-walk visit set** over placement AND family edges — revisiting a node on the same walk drops that arm with `'loop'` + `circular-source`; sibling walks are unaffected (never shared across walks). `findCycle` (op-time) walks placement edges as well as family edges |
 | FS-8 | component `target` with no `source`/`duplex` up to root | node enters **unresolved-reference compile state with a clear code** (notes §10.8.2) — a compile state, not a throw; on a viable compile the node **logs a warning and still renders its own state** (S-R4.3) — not dropped, not hidden |
-| FS-9 | direct write to `node.anchors` / `node.parent` / `node.state` / `node.children` | impossible: no setters, readonly/frozen exposures (§1.1); strict-mode runtime throws |
+| FS-9 | direct write to `node.anchors` / `node.parent` / `node.state` / `node.children` | **no public setters** for `parent`/`state`/`children` (getter-only) and `anchors` is a readonly exposure; strict-mode still throws on the getter-only names. The ENGINE mutates the structural graph only at the eight audited sites named in §7.2, each bumping the structural epoch **before** the write. A HOST direct write to `anchors` / `anchor.target` / `anchor.link` / `destroyed` is out-of-contract and undefined: it can read a **stale** memoized `state` until the next audited structural mutation (`STATE-MEMO-STRUCTURAL-EPOCH`, `docs/specs/state-memo.md` §1/§4) |
 | FS-10 | `state-slice` mutation targeting a placement zone | hard-blocked — anti-looping safeguard retained (notes §8.3); synchronous `apply` rejection `'placement-target-blocked'` (S-R4.1); placement changes go through the dedicated **`placement-attach` op** only (P3 §3.3/§9-Q2 — never `attach`-with-zone; `attach` stays family-only) |
 | FS-11 | unlock attempt before the slice fully resolves (forks still pending) | illegal (S2.3); owned by pipeline.md, listed here for cross-reference |
 

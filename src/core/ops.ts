@@ -4,6 +4,7 @@ import { Node, findCycle, ancestorConsumesZone } from './node.js'
 import { markPending, registerMinted, defPrototypesFor, defRootPrototypeFor, mintedByOrigin, resolveNodeRef, unregisterMinted, scopeOf } from './registry.js'
 import type { GraphScope } from './registry.js'
 import { Link } from './link.js'
+import { bumpStateEpoch } from './state-cache.js'
 import { planBindings, mergeSynthesized, planAnchorDecls } from './bindings.js'
 import type { LegacyComponentBinding, TranslatedWarning } from './bindings.js'
 import { validateDerived } from './derived.js'
@@ -88,6 +89,7 @@ export function detachNodeSafe(node: Node): void {
     return
   }
   const link = ca.link as unknown as Link
+  bumpStateEpoch()
   const idx = link.anchors.indexOf(ca)
   if (idx !== -1) link.anchors.splice(idx, 1)
   const nIdx = node.anchors.indexOf(ca)

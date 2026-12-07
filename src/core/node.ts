@@ -17,6 +17,17 @@ import type {
 } from './types.js'
 import { SingleParentError } from './errors.js'
 import { Link } from './link.js'
+// STATE-MEMO-STRUCTURAL-EPOCH (docs/specs/state-memo.md) — the leaf cache
+// imports only TYPES from this module, so this edge is not a cycle.
+import {
+  stateEpoch,
+  bumpStateEpoch,
+  getCachedState,
+  setCachedState,
+  getCachedPathKey,
+  setCachedPathKey,
+  stateCacheVerificationEnabled,
+} from './state-cache.js'
 import { MAX_COMPILE_DEPTH } from './constants.js'
 // AN-51 §5.4 — the css.style normaliser lives in the LEAF `style.ts` (no
 // imports), so this edge adds no cycle: node.ts must never import translate.js
@@ -621,10 +632,28 @@ export class Node {
   }
 
   get state(): NodeState {
+    // Terminal, before the cache: `destroyed` is always right and never
+    // memoized. The descendants of a dead node are invalidated by the bumps
+    // at the two destroyed-flag writes (sites 7/8).
     if (this.destroyed) return 'destroyed'
+    const e = stateEpoch()
+    const hit = getCachedState(this, e)
+    if (hit !== undefined) {
+      if (stateCacheVerificationEnabled()) {
+        const child = this.stateChildAnchor()
+        const recomputed = child ? this.stateFrom(child, 0, new Set<NodeId>()) : 'unplaced'
+        if (recomputed !== hit.value) {
+          throw new Error(
+            `state-cache verification mismatch for node ${this.id}: cached=${hit.value} recomputed=${recomputed}`,
+          )
+        }
+      }
+      return hit.value
+    }
     const child = this.stateChildAnchor()
-    if (!child) return 'unplaced'
-    return this.stateFrom(child, 0, new Set<NodeId>())
+    const value = child ? this.stateFrom(child, 0, new Set<NodeId>()) : 'unplaced'
+    setCachedState(this, e, value)
+    return value
   }
 
   private stateFrom(child: Anchor, depth: number, seen: Set<NodeId>): NodeState {
@@ -725,7 +754,26 @@ export class Node {
   }
 
   get pathKey(): string {
-    return this.pathKeyFrom(new Set<NodeId>())
+    // Getter-only: NEVER write the walk's intermediate values back.
+    // `pathKeyFrom` is start-dependent on a cyclic parent chain (§4.5), so a
+    // write-back would poison the intermediates. The getter's own value is
+    // safe under the same global epoch as `state`.
+    const e = stateEpoch()
+    const hit = getCachedPathKey(this, e)
+    if (hit !== undefined) {
+      if (stateCacheVerificationEnabled()) {
+        const recomputed = this.pathKeyFrom(new Set<NodeId>())
+        if (recomputed !== hit.value) {
+          throw new Error(
+            `state-cache pathKey verification mismatch for node ${this.id}: cached=${hit.value} recomputed=${recomputed}`,
+          )
+        }
+      }
+      return hit.value
+    }
+    const value = this.pathKeyFrom(new Set<NodeId>())
+    setCachedPathKey(this, e, value)
+    return value
   }
 
   /** Read-only pass-2 resolved states (compiled by the supervisor's pass-2).
@@ -977,6 +1025,7 @@ export class Node {
   }
 
   markDestroyed(): void {
+    bumpStateEpoch()
     this.destroyed = true
     this.dirty.add('sweep-candidate')
   }
@@ -1738,6 +1787,7 @@ export class Node {
   orphan(childAnchor: Anchor): void {
     const idx = this.anchors.indexOf(childAnchor)
     if (idx === -1) return
+    bumpStateEpoch()
     linkOf(childAnchor).removeAnchor(childAnchor)
     this.anchors.splice(idx, 1)
     markPending(this)
@@ -2111,6 +2161,7 @@ export class Node {
  *  reassigns child anchors to the correct shared family links.
  */
 export function reconcileParentTargets(nodes: Node[]): void {
+  bumpStateEpoch()
   const byId = new Map<string, Node>()
   for (const n of nodes) byId.set(n.id, n)
   // First pass: resolve parent anchor targets and discover family links

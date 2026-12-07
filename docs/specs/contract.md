@@ -205,7 +205,18 @@ export class Node {
 ```
 
 `compile(slice)` runs pass-1 for the whole slice before pass-2 (tests assert order by the
-absence of mid-op walks / by anchor freshness). `state` is derived per call, never stored;
+absence of mid-op walks / by anchor freshness). `state` is **memoized per node per
+module-global structural epoch** (`src/core/state-cache.ts`,
+`STATE-MEMO-STRUCTURAL-EPOCH`, `docs/specs/state-memo.md`): the getter always returns the
+uncached walk's value, but a repeat read with no state-affecting mutation in between
+serves the stored value. The epoch is bumped **before the write** at the eight audited
+sites — `Link.addAnchor`, `Link.removeAnchor`, `Link.destroy`, `detachNodeSafe`,
+`Node.orphan`, `reconcileParentTargets`, `Node.markDestroyed`, `finalizeDestroyed` — and
+**not** on content/props/css/handlers/hooks writes, `markDirty`/`markRemote`/`markPass2`/
+`scheduleSweep`, `Link.setOrder`, pipeline applies, or reads. An out-of-contract direct
+structural write (a host mutating `anchors`/`target`/`link`/`destroyed`) is undefined and
+may read stale; `PP_STATE_CACHE_VERIFY=1` and the SC-13 source-scan guard
+(`tests/unit/state-memo.test.ts`) enforce the closed list.
 `'parent'` setter and `children` array assignments are impossible (no such fields).
 
 ### `Supervisor` (exported from `src/core/node.ts`)

@@ -16,6 +16,7 @@
 import type { Node } from './node.js'
 import type { Link } from './link.js'
 import type { NodeId } from './types.js'
+import { bumpStateEpoch } from './state-cache.js'
 
 /** A per-graph registry scope: the isolated partition of every registry set
  *  + sweep state. An isolated scope is created only on explicit opt-in; the
@@ -402,6 +403,7 @@ export function finalizeHookCount(): number {
 
 function finalizeDestroyed(node: Node, flag?: { prototypeRooted: boolean }): void {
   if (node.destroyed) return
+  bumpStateEpoch()
   node.destroyed = true
   node.dirty.add('sweep-candidate')
   const cascade = flag !== undefined

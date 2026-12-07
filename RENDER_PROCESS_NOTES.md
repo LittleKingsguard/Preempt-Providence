@@ -1829,3 +1829,36 @@ list (specs + skill + summary + migration citations) is recorded there.
   the "moved VERBATIM" claim is corrected (the `--` guards came with site 5,
   and `kebabKey('--x')` was already `'--x'` — the `-x` corruption was the READ
   side `camelKey`).
+
+### 10.10.x — STATE-MEMO-STRUCTURAL-EPOCH (2026-12-06)
+
+- **DECIDED: `Node.state` / `Node.pathKey` are memoized per node per
+  module-global structural epoch, and the getter still returns the uncached
+  walk's value.** A leaf `src/core/state-cache.ts` (types-only imports — no
+  cycle) holds the monotonic `epoch`, object-identity `WeakMap` entries
+  `{epoch, value}`, hit/miss/bump counters and a verification switch
+  (`PP_STATE_CACHE_VERIFY=1` at module load; `setStateCacheVerification` for
+  tests). `get state()` keeps `destroyed` first (terminal, never memoized),
+  then serves the epoch-equal entry or computes the existing `stateFrom` walk
+  and stores it; `get pathKey()` is the same shape and **getter-only** — the
+  write-back is unsound because `pathKeyFrom` is start-dependent on a cyclic
+  parent chain. `stateFrom`/`pathKeyFrom` are unchanged; the `state` in-walk
+  write-back stays the measured v1.1 option.
+- **The closed bump list (bump BEFORE the write; double bumps harmless):**
+  `Link.addAnchor` / `Link.removeAnchor` / `Link.destroy`, `detachNodeSafe`,
+  `Node.orphan`, `reconcileParentTargets`, `Node.markDestroyed`,
+  `finalizeDestroyed`. NOT bumped: content/props/css/handlers/hooks writes,
+  `markDirty`/`markRemote`/`markPass2`/`scheduleSweep`, `Link.setOrder`,
+  pipeline applies, reads. An out-of-contract host structural write is
+  undefined and may read stale. The list is enforced by the verification
+  recount-on-hit and the SC-13 `srcSites()` guard over `src/**`.
+- **Encoding:** contract + red set (SC-1…SC-16, 16/16) + trio + the
+  `PP_STATE_CACHE_VERIFY=1` rerun: `docs/specs/state-memo.md` §5/§7. Decision
+  row `docs/decisions.md` **`STATE-MEMO-STRUCTURAL-EPOCH`** (contract by
+  reference, never restated there); the defect row
+  `D33-STATE-RESOLUTION-UNCACHED` is FIXED; the `docs/pending.md` D-33 item is
+  LANDED. Version class `X.X.Y` (`0.7.1`) iff `src/index.ts` gains nothing —
+  **no cut in this pass** (`package.json` stays `0.7.0`). Naive-policy
+  correction recorded in the decision row: SC-4/SC-9 do not discriminate
+  against a bump-only `Link.addAnchor` policy (the re-home and the slot attach
+  both call it; the clone is cold); SC-5/SC-6 do.
