@@ -170,6 +170,15 @@ function fallbackTermination(
   slice: Node[],
   viable: ReadonlySet<NodeId>,
   kinds: ReadonlyMap<NodeId, ChainKind>,
+  /**
+   * R2 union (§2.7/S3) — the REACHABILITY-SCOPED fallback gate. `undefined` on
+   * the per-focus path (today's slice-wide scan, byte-identical). On the union
+   * path only a path-RELATED provider may supply a drop reason: a disjoint
+   * provider must not turn `none` into `term` (or swap the reason), because
+   * resolution itself could never reach it (`fitReference`'s hit order is
+   * UNCHANGED — this only filters the reason-only fallback).
+   */
+  related?: (provider: Node, consumer: Node) => boolean,
 ): FitResult {
   const hub = node.hubFor
   if (hub) {
@@ -180,6 +189,7 @@ function fallbackTermination(
       if (typeof a.target !== 'string' || a.target !== name) continue
       const owner = a.owner
       if (!owner) continue
+      if (related !== undefined && !related(owner, node)) continue
       const kind = chainKindOf(owner)
       if (isViable(kind, owner)) continue
       providers.push({ anchor: a, owner })
@@ -192,6 +202,7 @@ function fallbackTermination(
   const fallback: ProviderHit[] = []
   for (const s of slice) {
     if (viable.has(s.id)) continue
+    if (related !== undefined && !related(s, node)) continue
     for (const p of providersOn(s, name)) fallback.push(p)
   }
   if (fallback.length > 0) {
@@ -202,7 +213,14 @@ function fallbackTermination(
   return { kind: 'none' }
 }
 
-function fitReference(node: Node, name: string, slice: Node[], viable: ReadonlySet<NodeId>, kinds: ReadonlyMap<NodeId, ChainKind>): FitResult {
+function fitReference(
+  node: Node,
+  name: string,
+  slice: Node[],
+  viable: ReadonlySet<NodeId>,
+  kinds: ReadonlyMap<NodeId, ChainKind>,
+  related?: (provider: Node, consumer: Node) => boolean,
+): FitResult {
   const fit = (hits: ProviderHit[]): FitResult =>
     hits.length === 0
       ? { kind: 'none' }
@@ -244,7 +262,7 @@ function fitReference(node: Node, name: string, slice: Node[], viable: ReadonlyS
     if (up.length > 0) return fit(up)
   }
 
-  return fallbackTermination(node, name, slice, viable, kinds)
+  return fallbackTermination(node, name, slice, viable, kinds, related)
 }
 
 export function kindDropReason(kind: ChainKind | undefined): 'prototype-terminated' | 'owner-terminated' | undefined {
@@ -344,9 +362,16 @@ export function activePlacementOf(states: readonly CompiledState[]): string | nu
   return null
 }
 
-export function resolveArms(target: Node, names: string[], slice: Node[], viable: ReadonlySet<NodeId>, kinds: ReadonlyMap<NodeId, ChainKind>): ArmState[] {
+export function resolveArms(
+  target: Node,
+  names: string[],
+  slice: Node[],
+  viable: ReadonlySet<NodeId>,
+  kinds: ReadonlyMap<NodeId, ChainKind>,
+  related?: (provider: Node, consumer: Node) => boolean,
+): ArmState[] {
   const leaf: ArmState = { bindings: {}, unresolved: [], keys: [], trace: [] }
-  return resolveNames(target, names, leaf, slice, viable, kinds, new Set<NodeId>(), 0)
+  return resolveNames(target, names, leaf, slice, viable, kinds, new Set<NodeId>(), 0, related)
 }
 
 function resolveNames(
@@ -358,6 +383,7 @@ function resolveNames(
   kinds: ReadonlyMap<NodeId, ChainKind>,
   path: Set<NodeId>,
   depth: number,
+  related?: (provider: Node, consumer: Node) => boolean,
 ): ArmState[] {
   if (depth > MAX_COMPILE_DEPTH || path.has(node.id)) {
     return [{ ...partial, keys: [...partial.keys], trace: [...partial.trace], drop: { reason: 'loop' } }]
@@ -365,10 +391,10 @@ function resolveNames(
   path.add(node.id)
   let arms: ArmState[] = [{ ...partial, trace: [...partial.trace] }]
   for (const name of names) {
-    const fit = fitReference(node, name, slice, viable, kinds)
+    const fit = fitReference(node, name, slice, viable, kinds, related)
     const next: ArmState[] = []
     for (const arm of arms) {
-      for (const branch of continueArm(node, name, fit, arm, slice, viable, kinds, path, depth)) {
+      for (const branch of continueArm(node, name, fit, arm, slice, viable, kinds, path, depth, related)) {
         next.push(branch)
       }
     }
@@ -399,6 +425,7 @@ function continueArm(
   kinds: ReadonlyMap<NodeId, ChainKind>,
   path: Set<NodeId>,
   depth: number,
+  related?: (provider: Node, consumer: Node) => boolean,
 ): ArmState[] {
   if (arm.drop) return [arm]
   if (fit.kind === 'none') {
@@ -435,7 +462,7 @@ function continueArm(
         .filter(a => a.role === 'target' && typeof a.target === 'string')
         .map(a => a.target as string)
       if (ownerNames.length > 0) {
-        const sub = resolveNames(step.owner, ownerNames, { ...step.arm, keys: keyed, trace: traced }, slice, viable, kinds, path, depth + 1)
+        const sub = resolveNames(step.owner, ownerNames, { ...step.arm, keys: keyed, trace: traced }, slice, viable, kinds, path, depth + 1, related)
         outs.push(...sub)
         continue
       }

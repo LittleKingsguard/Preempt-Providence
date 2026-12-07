@@ -38,6 +38,9 @@ import type { GraphScope } from './registry.js'
 import { resolveArms, resolvePathTargets, providerValueFor, providerValueFromLink, hookWriteGuard } from './resolve.js'
 import { logCompilePass, compilePassLogEnabled } from './debug.js'
 import { validateDerived, applyDerived } from './derived.js'
+// R2 union (§2.6) — the focus set + silenced-warning count live in a TYPES-ONLY
+// leaf, so `compile`'s public options/result shapes are unchanged (contract §1.2).
+import { compileFocus, bumpSilencedWarnings } from './compile-focus.js'
 // detachNodeSafe (the shared sibling-preserving detach, DEFECT #12) is the
 // origin-owner teardown's doomed-node path. Imported at call time only — the
 // node.ts ↔ ops.ts cycle is safe exactly like the supervisor.ts ↔ node.ts one
@@ -1242,8 +1245,14 @@ export class Node {
     const actionable: CompiledState[] = []
     const dropped: CompileResult['dropped'] = []
     const warnings: CompileResult['warnings'] = []
+    // R2 union (§2.6) — the union focus SET (when installed) replaces the
+    // single-id gate: members warn, every other slice member is silenced. The
+    // per-focus path (no focus set) keeps `focusNodeId` byte-identically.
+    const unionFocus = compileFocus()
     const shouldWarn = (node: Node): boolean =>
-      opts?.focusNodeId === undefined || opts.focusNodeId === node.id
+      unionFocus !== null
+        ? unionFocus.has(node.id)
+        : opts?.focusNodeId === undefined || opts.focusNodeId === node.id
 
     // dev aid: log this pass's node set + derived states (enabled explicitly)
     if (compilePassLogEnabled()) {
@@ -1323,6 +1332,7 @@ export class Node {
       if (kind.kind === 'loop') {
         warnings.push({ code: 'circular-source', pathKey: node.pathKey })
         if (shouldWarn(node)) console.warn('circular-source at', node.pathKey)
+        else bumpSilencedWarnings()
         dropped.push({ arm: [node.id], reason: 'loop' })
         continue
       }
@@ -1359,17 +1369,85 @@ export class Node {
     const hasAnyTarget = slice.some(n =>
       n.anchors.some(a => a.role === 'target' && typeof a.target === 'string'),
     )
+    // R2 union (§2.7) — REACHABILITY-SCOPED CONSUMPTION. This block runs ONLY
+    // for the union compile (`compileFocus() !== null`); the per-focus path
+    // keeps the slice-wide `consumedNames`/`seamConsumedNames` gates below
+    // byte-identically (contract §1.3).
+    //
+    // WHY: resolution is path-scoped (`resolve.ts` `fitReference`: own →
+    // in-slice descendants → ancestor chain → reason-only fallback), so a
+    // consumer reaches a provider only when one is an ancestor-or-self of the
+    // other. A union slice holding two DISJOINT dirty subtrees would otherwise
+    // report "name `a` is consumed" merely because both are slice MEMBERS — the
+    // false positive S1/S2 (a value record dropped from the render) and S3 (a
+    // disjoint non-viable provider supplying a drop reason). `related(T, P)` is
+    // exactly that path relation: T on P's ancestor chain (inclusive) or P on
+    // T's. (The walk is unbounded — both node chains, never the slice; every
+    // target consulted here is a slice member, so no above-slice target can
+    // contribute.) Complexity O(valueRecords × targets(name) × depth); accepted
+    // for v1 (contract §2.7).
+    //
+    // `hasAnyTarget` deliberately stays SLICE-WIDE: it only selects the
+    // target-bearing branch, and a node with no target anchors takes the
+    // `targetNames.length === 0` arm regardless, while a node that HAS targets
+    // makes the predicate true by itself — scoping it changes no disposition.
+    const targetsByName = new Map<string, Node[]>()
+    const seamTargetsByName = new Map<string, Node[]>()
+    if (unionFocus !== null) {
+      for (const n of slice) {
+        for (const a of n.anchors) {
+          if (a.role !== 'target' || typeof a.target !== 'string') continue
+          const list = targetsByName.get(a.target)
+          if (list !== undefined) list.push(n)
+          else targetsByName.set(a.target, [n])
+          if (a.options.seam !== undefined) {
+            const seamList = seamTargetsByName.get(a.target)
+            if (seamList !== undefined) seamList.push(n)
+            else seamTargetsByName.set(a.target, [n])
+          }
+        }
+      }
+    }
+    const onAncestorChain = (ancestor: Node, node: Node): boolean => {
+      for (let cur: Node | null = node; cur !== null; cur = cur.parent) {
+        if (cur === ancestor) return true
+      }
+      return false
+    }
+    const related = (a: Node, b: Node): boolean => onAncestorChain(a, b) || onAncestorChain(b, a)
+    const reachableConsumer = (provider: Node, name: string, byName: ReadonlyMap<string, Node[]>): boolean => {
+      const targets = byName.get(name)
+      if (targets === undefined) return false
+      for (const t of targets) if (related(t, provider)) return true
+      return false
+    }
     const consumedNames = new Set<string>()
     for (const n of slice) {
       for (const a of n.anchors) {
         if (a.role === 'target' && typeof a.target === 'string') consumedNames.add(a.target)
       }
     }
+    /** The union's drop-name: the FIRST source/duplex name (anchor order) that a
+     *  REACHABLE target consumes (mirrors `firstConsumedProviderName`). */
+    const firstReachableConsumedName = (node: Node): string | undefined => {
+      for (const a of node.anchors) {
+        if (
+          typeof a.target === 'string' &&
+          (a.role === 'source' || a.role === 'duplex') &&
+          reachableConsumer(node, a.target, targetsByName)
+        ) {
+          return a.target
+        }
+      }
+      return undefined
+    }
     const isResolutionParticipant = (node: Node): boolean =>
       node.anchors.some(a =>
         typeof a.target === 'string' &&
         (a.role === 'source' || a.role === 'duplex') &&
-        consumedNames.has(a.target),
+        (unionFocus !== null
+          ? reachableConsumer(node, a.target, targetsByName)
+          : consumedNames.has(a.target)),
       )
     // VALUE-PROVIDER-RENDER-DISPOSITION §2 C1/C2/C3 (supersedes the former
     // "F3 discipline" comment — "a value holder, never an element" is NO
@@ -1406,7 +1484,9 @@ export class Node {
       node.anchors.some(a =>
         typeof a.target === 'string' &&
         (a.role === 'source' || a.role === 'duplex') &&
-        seamConsumedNames.has(a.target),
+        (unionFocus !== null
+          ? reachableConsumer(node, a.target, seamTargetsByName)
+          : seamConsumedNames.has(a.target)),
       )
 
     const makeCs = (node: Node): CompiledState => ({
@@ -1475,8 +1555,15 @@ export class Node {
             // record (never `dropped`, never a `warnings` code), and it is
             // focus-gated so a pass-2 compile aimed at a descendant is quiet.
             if (shouldWarn(node)) {
-              const name = firstConsumedProviderName(node, consumedNames)
+              const name = unionFocus !== null
+                ? firstReachableConsumedName(node)
+                : firstConsumedProviderName(node, consumedNames)
               if (name !== undefined) warnValueRecordDrop(node, name)
+            } else {
+              // R2 union (§2.6) — the OCCURRENCE count, independent of the
+              // module-level `(code, nodeId, name)` dedup: a suppressed drop is
+              // still a drop the host did not see.
+              bumpSilencedWarnings()
             }
             continue
           }
@@ -1491,13 +1578,14 @@ export class Node {
         actionable.push(cs)
         continue
       }
-      const arms = resolveArms(node, targetNames, slice, viable, kinds)
+      const arms = resolveArms(node, targetNames, slice, viable, kinds, unionFocus !== null ? related : undefined)
       let warnedUnresolved = false
       for (const arm of arms) {
         if (arm.drop) {
           if (arm.drop.reason === 'loop') {
             warnings.push({ code: 'circular-source', pathKey: node.pathKey })
             if (shouldWarn(node)) console.warn('circular-source at', node.pathKey)
+            else bumpSilencedWarnings()
           }
           dropped.push({ arm: [node.id], reason: arm.drop.reason })
           continue
@@ -1527,6 +1615,7 @@ export class Node {
           warnedUnresolved = true
           warnings.push({ code: 'unresolved-reference', pathKey: node.pathKey })
           if (shouldWarn(node)) console.warn('unresolved-reference at', node.pathKey)
+          else bumpSilencedWarnings()
         }
         // derived bake (§4): per-arm evaluation — each arm's bindings drive
         // its own baked props

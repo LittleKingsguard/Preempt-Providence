@@ -20,6 +20,7 @@ import { placementChangeIrrelevant, activePlacementOf, hookWriteGuard } from './
 import { placementAttach, derivePlacementTrigger, detachNodeSafe, layerApply, rowsMint, rowsClear, bindComponent } from './ops.js'
 import { serializeSlice, loadState, reRegisterDefPrototypes } from './serialize.js'
 import { isPathState } from './render-helpers.js'
+import { setCompileFocus, takeSilencedWarnings as takeFocusSilencedWarnings } from './compile-focus.js'
 import type { Anchor, CompiledState, CompileResult, ComponentBindOp, LinkConfigNameHub, NodeBaseData, NodeId, NodeState, PlacementTrigger, RowsMintOp } from './types.js'
 
 let journalSeq = 0
@@ -373,6 +374,7 @@ export class Supervisor {
     this.nodes.clear()
     this.destroyedRefs.clear()
     this.pass2Dirty.clear()
+    this.nonPlacementDirty.clear()
   }
 
   getNode(id: NodeId): Node | undefined {
@@ -720,6 +722,16 @@ export class Supervisor {
     return out
   }
 
+  /** R2 union (§2.6/S8) — the union compile's SUPPRESSED-WARNING OCCURRENCE
+   *  count since the last take (read-and-reset). ADDITIVE public surface: the
+   *  count is occurrence-based and independent of node.ts's module-level
+   *  diagnostic dedup sets, so a host can distinguish "nothing warned" from
+   *  "warnings were silenced by the focus set". `Node.compile`'s options and
+   *  `CompileResult` are unchanged (contract §1.2). */
+  takeSilencedWarnings(): number {
+    return takeFocusSilencedWarnings()
+  }
+
   /** HARNESS settle-check (2026-08-16) — is the pass-2 pipeline still
    *  holding work (a scheduled flush, dirty nodes, pending placement
    *  triggers)? NON-draining — the renderer's takePass2States stays the
@@ -829,6 +841,13 @@ export class Supervisor {
   private eventTick = 0
   private flushScheduled = false
   private pass2Dirty = new Set<NodeId>()
+  /** R2 union §2.1 / `PLACEMENT-SKIP-IS-NOT-AN-UPDATE` — the dirty nodes whose
+   *  pending reason is NOT a placement trigger (a `markPass2` without one:
+   *  state-slice, structural ops, consumer walks, …). A node can be in BOTH
+   *  sets; the placement silent-abort may fire only when the placement trigger
+   *  is the node's ONLY pending reason (the trigger map alone cannot tell a
+   *  placement-only dirty node from one that also carries another reason). */
+  private nonPlacementDirty = new Set<NodeId>()
   /** P3 §1.2/§3.3 (C-2, 10.ac.2 #7) — the update trigger identity carried from
    *  `supervisor.apply` into the pass-2 dispatch: which placement link changed
    *  and how. Set by placement-affecting ops for their dirty nodes; consumed
@@ -844,6 +863,9 @@ export class Supervisor {
   private markPass2(nodeId: NodeId, trigger?: PlacementTrigger): void {
     this.pass2Dirty.add(nodeId)
     if (trigger) this.pendingTriggers.set(nodeId, trigger)
+    // R2 union §2.1 — a reason-aware dirty set. Never cleared by a later
+    // trigger-less mark (a node can be in both); consumed at the flush.
+    else this.nonPlacementDirty.add(nodeId)
     this.scheduleFlush()
   }
 
@@ -858,84 +880,188 @@ export class Supervisor {
     })
   }
 
+  /** Parent-hop count — the pinned order's primary key (R2 union §2.1). */
+  private static orderDepth(node: Node): number {
+    let d = 0
+    for (let cur: Node | null = node.parent; cur !== null; cur = cur.parent) d += 1
+    return d
+  }
+
+  /** Pin a node list by ancestor depth ascending, then id (R2 union §2.1/B3).
+   *  Depth is computed ONCE per node; the SAME order drives the compile groups,
+   *  the `after-compile` calls, the event pushes and `after-render`, so
+   *  `fallbackTermination`'s scan, the drop-reason order and the phase/event
+   *  order are reproducible across dirty-insertion orders (S4). */
+  private static pinOrder(nodes: readonly Node[]): Node[] {
+    const depth = new Map<Node, number>()
+    for (const n of nodes) depth.set(n, Supervisor.orderDepth(n))
+    return [...nodes].sort((a, b) => {
+      const da = depth.get(a)!
+      const db = depth.get(b)!
+      if (da !== db) return da - db
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    })
+  }
+
   private runPass2AndFlush(): void {
     const dirty = [...this.pass2Dirty]
     this.pass2Dirty.clear()
+    // snapshot + clear the reason-aware non-placement dirty set (§2.1)
+    const nonPlacement = this.nonPlacementDirty
+    this.nonPlacementDirty = new Set<NodeId>()
+    /** The nodes that UPDATE this tick, in the pinned order (skipped,
+     *  destroyed and missing ids excluded). Read by the after-render loop. */
+    const survivors: Node[] = []
     if (dirty.length > 0) {
-      for (const nodeId of dirty) {
-        const node = this.nodes.get(nodeId)
-        if (!node || node.destroyed) {
-          this.pendingTriggers.delete(nodeId)
-          continue
-        }
-        // slice/compile-mode switch (placement-path-spec §2.1/§6.2): a dirty
-        // node that is placement-routed (carries `content` anchors) compiles
-        // through the path-enumeration mode — per-path states, node-local
-        // (E2E-2: only this node's path-states regenerate). Non-placement
-        // nodes keep the bounded focused-slice compile unchanged.
-        const placementRouted = node.anchors.some(a => a.role === 'content')
-        // P3 §1.2/§3.3 (C-2) — the silent abort, evaluated BEFORE node.compile:
-        // the update trigger identity (which placement link changed) gates
-        // placement-routed nodes — "can the changed link alter this node's
-        // first-match choice?" (chosenName from the node's LAST states'
-        // activePlacement). Irrelevant ⇒ skip the compile ENTIRELY: no state
-        // regeneration, no events, no dirty residue.
-        const trigger = this.pendingTriggers.get(nodeId)
-        this.pendingTriggers.delete(nodeId)
-        if (placementRouted && trigger && trigger.kind === 'placement') {
-          const chosenName = activePlacementOf(this.resolvedStates.get(nodeId) ?? [])
-          if (placementChangeIrrelevant(node, chosenName, trigger.linkName)) continue
-        }
-        const cr = this.compileMode === 'path'
-          // POST-BOOTSTRAP-EMIT-DROP (R-1 §4.4(4)) — `path` mode: EVERY member
-          // of the bounded slice is re-derived in the PATH domain, so an
-          // ancestor holding a bootstrap path-state is re-minted (same wire
-          // while its topology is unchanged) rather than overwritten by a
-          // family state. `family` mode is untouched (byte-identical).
-          ? this.compilePathSlice(node)
-          : placementRouted
-            ? node.compilePath()
-            : node.compile(this.focusedSlice(node), { focusNodeId: nodeId })
-        // hand the fresh compiled states to the renderer (no recompile there).
-        // Group fork arms per compile result, then REPLACE per node — a later
-        // dirty node's compile (e.g. a descendant's own pass) supersedes the
-        // walk-path copy produced by an ancestor's pass.
+      // ── (a) PINNED ORDER (§2.1/B3) ─────────────────────────────────────
+      const live = dirty.map((id) => this.nodes.get(id)).filter((n): n is Node => n !== undefined)
+      const orderedIds = Supervisor.pinOrder(live).map((n) => n.id)
+      // ids with no live node keep their pass-2/trigger bookkeeping but no
+      // compile; order them after the live set (they are dropped below).
+      if (orderedIds.length !== dirty.length) {
+        const present = new Set(orderedIds)
+        for (const id of dirty) if (!present.has(id)) orderedIds.push(id)
+      }
+
+      // ── (b) SKIP PRE-PASS (§2.2 / PLACEMENT-SKIP-STILL-RENDERS) ────────
+      // BEFORE any compile, against the PRE-FLUSH `resolvedStates` snapshot
+      // (`preResolved` — the arrays are REPLACED, never mutated in place, so a
+      // shallow snapshot is the pre-flush value). Every ordered id's pending
+      // trigger is consumed here: leaving one behind keeps `hasPendingWork()`
+      // true and the flush alive.
+      const preResolved = new Map<NodeId, CompiledState[]>()
+      for (const id of orderedIds) {
+        const states = this.resolvedStates.get(id)
+        if (states !== undefined) preResolved.set(id, states)
+      }
+      const triggers = new Map<NodeId, PlacementTrigger>()
+      for (const id of orderedIds) {
+        const t = this.pendingTriggers.get(id)
+        if (t !== undefined) triggers.set(id, t)
+        this.pendingTriggers.delete(id)
+      }
+      const skip = new Set<NodeId>()
+      for (const id of orderedIds) {
+        const node = this.nodes.get(id)
+        if (!node || node.destroyed) continue
+        const trigger = triggers.get(id)
+        if (trigger === undefined || trigger.kind !== 'placement') continue
+        // REASON-AWARE: a node also dirtied by any non-placement op updates.
+        if (nonPlacement.has(id)) continue
+        if (!node.anchors.some((a) => a.role === 'content')) continue
+        const chosen = activePlacementOf(preResolved.get(id) ?? [])
+        if (placementChangeIrrelevant(node, chosen, trigger.linkName)) skip.add(id)
+      }
+
+      // ── (c) SURVIVORS + PARTITION (§2.3/B2) ────────────────────────────
+      for (const id of orderedIds) {
+        if (skip.has(id)) continue
+        const node = this.nodes.get(id)
+        if (!node || node.destroyed) continue
+        survivors.push(node)
+      }
+      const pathMode = this.compileMode === 'path'
+      const placementRouted = (n: Node): boolean => n.anchors.some((a) => a.role === 'content')
+      const unionGroup = pathMode ? [] : survivors.filter((n) => !placementRouted(n))
+      const placementGroup = pathMode ? [] : survivors.filter(placementRouted)
+      /** The compile result that owns each survivor's phases/events. */
+      const results = new Map<NodeId, CompileResult>()
+
+      /** Hand a compile's grouped states to the renderer + resolved store.
+       *  DELETE every skip id first: a skipped node must not be refreshed even
+       *  as ANOTHER compile's context member (owner ruling 2026-12-07). */
+      const store = (cr: CompileResult): void => {
         const grouped = this.groupByNode(cr.actionable)
+        for (const id of skip) grouped.delete(id)
         for (const [id, arr] of grouped) this.pass2States.set(id, arr)
-        // also mirror into the non-draining resolved store (handlers/read-only
-        // access) + write through to each node's `resolved` cache
         this.storeResolved(grouped)
-        // after-compile (before render): phase handlers see the fresh compile
-        this.runPhaseOnNode('after-compile', node)
-        if (this.events) {
-          for (const cs of cr.actionable) {
-            if (cs.nodeId !== nodeId) continue
-            let status: string = 'ok'
-            if (cs.unresolved.length > 0) status = 'unresolved-reference'
-            // §9-Q3 (R2-Q6/C-6) — the `#f` gate re-expressed: EVERY path-state
-            // (forkKey present = pathKey, set unconditionally at mint) emits
-            // for its path — {forkKey: pathKey, nodeIds: trace}; there is no
-            // `#f`-grammar dependency left (path-states' keys are placement
-            // pathKeys; the W2 (nodeId, forkKey) dedup keys are path-unique).
-            const fork = cs.forkKey !== undefined
-              ? { forkKey: cs.forkKey, nodeIds: cs.trace ?? [cs.nodeId] }
-              : undefined
-            this.events.push('state', { type: 'state', nodeId: cs.nodeId, status: status as never, fork: fork as never })
-          }
-          for (const d of cr.dropped) {
-            if (d.reason === 'loop' && d.arm[0] === nodeId) {
-              this.events.push('diagnostic', { type: 'diagnostic', code: 'circular-source', trace: (node.pathKey || node.id) as never })
+      }
+
+      if (pathMode) {
+        // POST-BOOTSTRAP-EMIT-DROP (R-1 §4.4(4)) — path mode is NOT coalesced
+        // (contract §2.3): every bounded-slice member re-derives in the PATH
+        // domain, per dirty node, in the pinned order.
+        for (const node of survivors) {
+          const cr = this.compilePathSlice(node)
+          results.set(node.id, cr)
+          store(cr)
+        }
+      } else {
+        // ── (d) THE UNION COMPILE (§2.4) ──────────────────────────────────
+        // ONE compile for the family non-placement survivors. A single-member
+        // group keeps the PER-FOCUS compile byte-identically (contract §1.1) —
+        // the union is additive.
+        if (unionGroup.length === 1) {
+          const node = unionGroup[0]!
+          const cr = node.compile(this.focusedSlice(node), { focusNodeId: node.id })
+          results.set(node.id, cr)
+          store(cr)
+        } else if (unionGroup.length > 1) {
+          const seen = new Set<NodeId>()
+          const members: Node[] = []
+          for (const node of unionGroup) {
+            for (const m of this.focusedSlice(node)) {
+              if (seen.has(m.id)) continue
+              seen.add(m.id)
+              members.push(m)
             }
+          }
+          // the union slice is ordered by depth then id (deduped by id) so the
+          // compile's emit/fallback order is pinned, not slice-insertion-bound.
+          const unionSlice = Supervisor.pinOrder(members)
+          const focusIds = new Set<NodeId>(unionGroup.map((n) => n.id))
+          setCompileFocus(focusIds)
+          let unionResult: CompileResult
+          try {
+            unionResult = unionGroup[0]!.compile(unionSlice)
+          } finally {
+            setCompileFocus(null)
+          }
+          for (const node of unionGroup) results.set(node.id, unionResult)
+          store(unionResult)
+        }
+        // Placement-routed survivors keep their NODE-LOCAL `compilePath()`
+        // (E2E-2: only this node's path-states regenerate). Their own store
+        // runs AFTER the union store so a placement node that also appears as a
+        // union CONTEXT member is superseded by its own path states.
+        for (const node of placementGroup) {
+          const cr = node.compilePath()
+          results.set(node.id, cr)
+          store(cr)
+        }
+      }
+
+      // ── (e) PHASES + EVENTS (§2.5) — all compiles/stores precede them ──
+      for (const node of survivors) {
+        // S7 robustness: a node destroyed during this flush is not resurrected.
+        if (node.destroyed) continue
+        this.runPhaseOnNode('after-compile', node)
+        const cr = results.get(node.id)
+        if (cr === undefined || !this.events) continue
+        // EXACTLY the existing payloads/order, filtered to this survivor.
+        for (const cs of cr.actionable) {
+          if (cs.nodeId !== node.id) continue
+          let status: string = 'ok'
+          if (cs.unresolved.length > 0) status = 'unresolved-reference'
+          const fork = cs.forkKey !== undefined
+            ? { forkKey: cs.forkKey, nodeIds: cs.trace ?? [cs.nodeId] }
+            : undefined
+          this.events.push('state', { type: 'state', nodeId: cs.nodeId, status: status as never, fork: fork as never })
+        }
+        for (const d of cr.dropped) {
+          if (d.reason === 'loop' && d.arm[0] === node.id) {
+            this.events.push('diagnostic', { type: 'diagnostic', code: 'circular-source', trace: (node.pathKey || node.id) as never })
           }
         }
       }
     }
     this.eventTick++
     this.events?.flush(this.eventTick)
-    // after-render: the tick's events have been emitted (destroyed nodes skip)
-    for (const nodeId of dirty) {
-      const node = this.nodes.get(nodeId)
-      if (node && !node.destroyed) this.runPhaseOnNode('after-render', node)
+    // after-render: the tick's events have been emitted — SURVIVORS ONLY (a
+    // skipped placement node is not an update: it must not render — owner
+    // ruling 2026-12-07), destroyed nodes re-checked at this point.
+    for (const node of survivors) {
+      if (!node.destroyed) this.runPhaseOnNode('after-render', node)
     }
   }
 
