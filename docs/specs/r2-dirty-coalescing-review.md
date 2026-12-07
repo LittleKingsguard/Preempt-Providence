@@ -208,6 +208,28 @@ case: two dirty placement nodes where the first's compile would refresh the
 second's `resolvedStates` and flip its skip decision; assert the union decides
 both from the pre-flush snapshot, in both insertion orders.
 
+### 2.3 Remaining blockers — review 2026-12-07
+
+Status of the original eight: **S1/S2/S3 reclassified** (gate-scope requirements), **S4
+flipped** (the union is the correct deterministic answer), **S5/S7 withdrawn** (after-compile
+mutation unsupported), **S8 shaped** (focus set + silenced count), **S6 corrected** (a skipped
+node is not updated: no render, no phase). What is left is not in the S-list:
+
+| # | Blocker | Why it blocks | Disposition |
+|---|---|---|---|
+| **B1** | **The skip defect must land first** — `docs/defects.md` `PLACEMENT-SKIP-STILL-RENDERS` (held for R2 by the owner 2026-12-07). | The union's skip set is unsound until a skipped node truly stops updating: today a context refresh re-stores its states (→ re-emit) and the second loop still fires `after-render`; the trigger map alone cannot tell a placement-only dirty node from one with another reason. | **Prerequisite.** Land the fix (reason-aware skip, pre-flush snapshot, grouped-state exclusion, after-render exclusion) before any union code. |
+| **B2** | **Mode partition is unspecified.** The flush has THREE compile paths: `compileMode === 'path'` → `compilePathSlice`; placement-routed `family` → `node.compilePath()`; otherwise `compile(slice)`. The union is defined only for the third. | "One union compile per flush" is false for a mixed dirty set; a union that swallows placement-routed or path-mode nodes changes their node-local/E2E-2 contract. | **Design contract.** Union over the family non-placement survivors only; placement-routed nodes keep their node-local compile; path mode unchanged (Stage 1 dedupe). R2-P3 already asks for the mixed-flush partition — it is a precondition, not a test-only detail. |
+| **B3** | **Order pin.** The union slice's order and the survivor iteration order drive `fallbackTermination`'s scan (S3), the drop-reason order, and the phase/event order. Today the dirty order is `pass2Dirty` insertion (= op arrival). | Without a pinned order, the union's "deterministic answer" is only deterministic for a fixed host op order — the S4 hazard survives in another form. | **Contract change** (Q6): pin the dirty order (e.g. sorted by depth, then id) and build the union slice in that order. |
+| **B4** | **Phase READ-visibility (not S5).** S5 ruled only *mutations* from `after-compile` unsupported. `ctx.tree.getState(other)` / `node.resolved` reads are supported: under a union an `after-compile` body sees **all** survivors' fresh states, where today it sees only those compiled so far (op-arrival order). | Observable behaviour change in a supported read surface; not covered by the S5 ruling. | **Owner decision:** accept the broader (deterministic) view, or scope the phase's read view per focus. |
+| **B5** | **Public surface for the focus set + silenced count.** Where `silencedWarnings` lives (additive `CompileResult` field vs a supervisor flush report), occurrence vs unique count, and whether `compile`'s options change. | `CompileResult`/`compile` are public; the carrier decides the version class. | **Decision + spec** (S8 detail). If the union stays internal, prefer a supervisor-level report; if exposed, it is a public additive change. |
+| **B6** | **The value case is the real gate.** After S1/S3 scoping the union is no longer an emitted-set change; what remains is (a) resolution/slice dedup ≈13-19% of the flush at 256-dirty generations and (b) determinism. **The order pin (B3) captures (b) cheaply**, and **R3** (slice construction) attacks the same cost as (a) with parity. | No measurement yet shows R2 beating R3, and R3 needs no gate-scoping machinery, no union slice builder, no mode partition. | **Go/no-go after measurement.** Measure R3 on the same battery (`scripts/measure-incremental-apply.mjs`); if R3 captures most of the 13-19% at parity, R2's remaining justification is determinism — which the order pin already provides. |
+| **B7** | **Downstream double-pay / ownership.** The engine union does not remove the downstream's own command loop; the downstream must adopt the union (and a sync entry). | An engine-only R2 may not deliver the downstream's measured win; a downstream-only change leaves the engine flush intact. | **Scope decision** (Q2/Q3), not a code blocker. |
+
+**Recommended order (if R2 proceeds):** B1 → B3 + B4/B5 decisions → B6 (measure R3, decide
+go/no-go) → B2 + the gate-scoping spec → implementation. **If B6 says R3 wins at parity, the
+cheap extraction is the order pin alone** (determinism without the union), and R2-A can close
+as "determinism fixed; coalescing not justified".
+
 ## 3. Is it a good idea, right owner, right layer?
 
 **Real problem: yes.** The per-dirty compile is the multiplier: 4,223 pass-2 compiles at d12
