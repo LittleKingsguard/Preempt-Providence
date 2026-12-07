@@ -198,9 +198,36 @@ each):** d10 pass-2 **358.0/367.5 → 226.6/230.0 ms**; d12 pass-2
 **9.29×** (demo:smoke) and **10.34×** (a second demo:smoke on the same host) —
 i.e. it **straddles the 10× bound** rather than failing structurally: the d12
 target (materially below ~2.7 s) is met, but the amendment also lowers the d10
-arm (to ~230 ms), so the ratio hovers at the bound. The remaining
-super-linearity is the per-dirty `focusedSliceFor` provider-universe sweep in the
-union slice build (R3), not the emit/resolve path this amendment removed.
+arm (to ~230 ms), so the ratio hovers at the bound.
+
+### 2B. The union slice build (owner-directed cost step, 2026-12-07)
+
+The remaining term was the per-survivor `focusedSliceFor` call in the union slice
+build. **Profiled first** (temporary instrumentation of `runPass2AndFlush`,
+reverted byte-identical before the change; one page run per depth through
+`scripts/smoke-page-worker.mjs`):
+
+| depth | pass-2 | union slice build | union `compile` | store | calls | Σ slice lengths | max slice |
+|---|---|---|---|---|---|---|---|
+| d10 | 227.0 ms | **114.3 ms (50%)** | 39.0 ms (17%) | 2.1 ms | 1144 | 11 368 | 11 |
+| d12 | 2377.9 ms | **1503.7 ms (63%)** | 247.9 ms (10%) | 5.2 ms | 4216 | 50 280 | 13 |
+
+The SCAN was the cost, not the result: 4216 calls × all 4095 registry nodes
+(≈17.3 M iterations of `set.has` + the provider predicate in
+`focusedSliceFor`'s universe pass) while the returned slices were only ~11–13
+nodes — the universe predicate matched almost nothing on this page.
+
+**The fix (§2.4, union only):** `Supervisor.unionSliceFor(nodes)` builds the
+union slice **once** — each survivor's ancestor-chain + subtree closure merged by
+id (no universe), then, if ANY survivor's walk path carries a target and its hub
+does not answer for a consumed name (exactly `focusedSliceFor`'s condition,
+evaluated per survivor over the same closure), the source/duplex provider
+universe is added **once**; the result is pinned by depth then id as before. The
+SET is identical to `∪ focusedSliceFor(node)`; only the construction is deduped.
+`focusedSliceFor` (the per-focus path) is **untouched**.
+
+**Measured after (quiet host):** d12 pass-2 **0.88–0.94 s** (smoke),
+**1.09–1.24 s** (A/B); growth guard **5.56×–6.60×** across every run (see §2A/§4).
 
 ## 3. Red list (write first, run, report red)
 
