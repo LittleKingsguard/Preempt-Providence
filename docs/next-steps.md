@@ -33,6 +33,25 @@ to pick up next.
 > **Next lever for the ancestor-recompile cost:** R2 (union coalescing) remains PARKED pending the
 > owner's semantic ruling; the measured redundancy is in slice construction + resolution, not pass-1.
 
+## ✎ PREPARED 2026-12-07 — `0.8.0` (the R2 union minor; TAGGED, PUBLISH OWED)
+
+> `package.json`/`package-lock.json` are **0.8.0**. The release row (`docs/releases.md` 0.8.0) and the index
+> row (`docs/decisions.md` `RELEASE-0.8.0`) record the release commit + date and the tag `v0.8.0`; the
+> **publish is OWED**.
+> **Contents by reference:** **(1) `R2-UNION-GO`** — family-mode pass-2 union over the family
+> non-placement survivors (one compile per flush, focus-only emission/store, single-pass union slice,
+> reachability-scoped gates, pinned dirty order, additive `Supervisor.takeSilencedWarnings()`); spec
+> `docs/specs/r2-union-implementation.md`, gate `docs/specs/r2-dirty-coalescing-review.md`, red set
+> `tests/unit/r2-union.test.ts` R2-U1..R2-U12 (19/19). **(2) `PLACEMENT-SKIP-IS-NOT-AN-UPDATE`** — the
+> placement silent-abort is a total skip; defect `PLACEMENT-SKIP-STILL-RENDERS` FIXED. **(3)** the
+> pinned-order cycle guard + the runtime fork page's timed `checksMs`.
+> **Pre-flight:** phase A **98 files / 1602 passed + 9 skipped**, phase B **14/14**; `typecheck` clean;
+> smoke **SMOKE OK** (growth guard **5.82×** vs 10×, margin 1.72×); `npm pack` **119 files / 328,155 B /
+> shasum `c14e8625…` / 0 docs**; install-test imports the barrel (69 exports) + `core/node.js` at `0.8.0`;
+> **`npm publish --dry-run` exit 0**.
+> **CUT STATUS:** commit ✅, tag `v0.8.0` ✅ (object pending the provenance fill), the three provenance cells
+> filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
+
 ## ✎ PREPARED 2026-12-07 — `0.7.2` (the pass-1 freshness patch; TAGGED, PUBLISH OWED)
 
 > `package.json`/`package-lock.json` are **0.7.2**. The release row (`docs/releases.md` 0.7.2) and the index
@@ -49,8 +68,7 @@ to pick up next.
 > **`npm publish --dry-run` exit 0**. ✎ A loaded-host attempt (load ~9-12) failed the live `FRS-9c`
 > (growth 10.53×) and once `ORD-P1` — environmental, reproduces on the pre-change baseline
 > (`RUNTIME-FORK-PASS2-RATIO`); nothing weakened, no bound moved — publish from a quiet host.
-> **CUT STATUS:** commit ✅ (`eece535…`), tag `v0.7.2` ✅ (object `898fb59…`), the three provenance cells
-> filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
+> **CUT STATUS:** commit ✅ (`eece535…`), tag `v0.7.2` ✅ (object `898fb59…`), the three provenance cells filled; ✎ **PUBLISHED 2026-12-07 — registry-verified** (`2026-12-07T17:35:28.575Z`, `dist.shasum = 2a93f99d…`); the earlier **PUBLISH OWED** text is superseded.
 
 ## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
 
