@@ -9,6 +9,19 @@ Gate record: `docs/specs/r2-dirty-coalescing-review.md` (§2.1-§2.3, the
 `docs/probes/r2-union-new-benchmark-2026-12-07.md`. Skip prerequisite:
 `docs/defects.md` `PLACEMENT-SKIP-STILL-RENDERS`.
 
+> **✎ LANDED 2026-12-07 on branch `r2-union`** (not merged to `main`; no version
+> bump). The §3 red set is written first (`tests/unit/r2-union.test.ts`, R2-U1..
+> R2-U10 + the held skip-defect cases), then the implementation: `§2.1` reason-aware
+> dirty tracking + the depth/id pin (`runPass2AndFlush`), `§2.2` the skip pre-pass
+> (pre-flush `resolvedStates` snapshot, up-front trigger consumption, grouped-store
+> deletion, survivor-only phase loops), `§2.3` the partition (union / placement /
+> path), `§2.4` the union compile + grouped store, `§2.5` the survivor phase/event
+> loops, `§2.6` the leaf `src/core/compile-focus.ts` (focus set + silenced count)
+> with the additive `Supervisor.takeSilencedWarnings()`, `§2.7` the reachability
+> gates in `Node.compile` (consumption/seam) and `resolve.ts` `fallbackTermination`
+> (the per-focus path unchanged). `docs/defects.md`
+> `PLACEMENT-SKIP-STILL-RENDERS` is FIXED by the same pass.
+
 ## 1. Non-negotiable invariants
 
 1. **The per-focus path is byte-identical.** With a single focus (no union),
