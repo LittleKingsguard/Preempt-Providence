@@ -33,6 +33,26 @@ to pick up next.
 > **Next lever for the ancestor-recompile cost:** R2 (union coalescing) remains PARKED pending the
 > owner's semantic ruling; the measured redundancy is in slice construction + resolution, not pass-1.
 
+## ✎ PREPARED 2026-12-07 — `0.7.2` (the pass-1 freshness patch; TAGGED, PUBLISH OWED)
+
+> `package.json`/`package-lock.json` are **0.7.2**. The release row (`docs/releases.md` 0.7.2) and the index
+> row (`docs/decisions.md` `RELEASE-0.7.2`) record the release commit + date and the tag `v0.7.2`; the
+> **publish is OWED**.
+> **Contents by reference:** `PASS1-FRESHNESS-MEMO` — `Node.compileLocal()` no-ops while the node's `layers`
+> are element-identical to the snapshot its `pass1` was merged from; unchanged ancestors stay in the compile
+> slice as context. Spec `docs/specs/pass1-freshness.md`; decision `PASS1-FRESHNESS-MEMO`; defect row
+> `PASS1-ANCESTOR-REMERGE` (FIXED); red set `tests/unit/pass1-freshness.test.ts` PF-1..PF-9 (9/9);
+> measurements `docs/probes/pass1-freshness-2026-12-07.md` (new battery `scripts/measure-incremental-apply.mjs`).
+> **Pre-flight:** phase A **97 files / 1583 passed + 9 skipped**, phase B **14/14**; `typecheck` clean;
+> `npm pack` **115 files / 318,817 B / shasum `2a93f99d…` / 0 docs**; install-test imports the barrel (69
+> exports) + `core/node.js` at `0.7.2`. **⚠ SMOKE IS HOST-LOAD RED:** the growth guard read **10.53×**
+> (d10 686.2ms / d12 7224.8ms) on a load-9.76 host — the same build ran **GREEN 9.38×** earlier the same
+> day, and the breach reproduces on the pre-change baseline (`RUNTIME-FORK-PASS2-RATIO`); nothing weakened,
+> no bound moved. **The publish gate (`prepublishOnly` = tests + typecheck) stops at the live `FRS-9c`
+> assertion while the host is loaded** — publish from a quiet host (or accept the retry).
+> **CUT STATUS:** commit ✅, tag `v0.7.2` ✅ (object pending the provenance fill), the three provenance cells
+> filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
+
 ## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
 
 > `package.json`/`package-lock.json` are **0.7.1**. The release row (`docs/releases.md` 0.7.1) and the
@@ -42,7 +62,7 @@ to pick up next.
 > 16/16; contract prose `contract.md`/`node.md` amended). **Pre-flight:** phase A **96 files / 1574
 > passed + 9 skipped**, phase B **14/14**; `typecheck` clean; `demo:smoke` exit 0 (growth guard
 > 8.39×, margin 1.19×); `npm pack` **115 files / 317,781 B / shasum `48d0afdc…` / 0 docs**; the
-> tarball install-test imports the barrel + `core/node.js` at `0.7.1`. **CUT STATUS:** commit ✅ (`4fd0184…`), tag `v0.7.1` ✅ (object `1abb891…`), the three provenance cells filled ✅; **PUBLISH OWED** — run `npm publish --otp=<code>` (or an Automation token; the account is `auth-and-writes`).
+> tarball install-test imports the barrel + `core/node.js` at `0.7.1`. **CUT STATUS:** commit ✅ (`4fd0184…`), tag `v0.7.1` ✅ (object `1abb891…`), the three provenance cells filled ✅; ✎ **PUBLISHED 2026-12-07 — registry-verified** (`2026-12-07T04:58:35.815Z`, `dist.shasum = 48d0afdc…`); the earlier **PUBLISH OWED** text is superseded.
 
 ## ✎ PREPARED 2026-12-06 — `0.7.0` (the `component-bind` minor; NOT TAGGED/PUBLISHED)
 
