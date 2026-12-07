@@ -133,6 +133,18 @@ conservatively **relevant**: the chosen link itself, a higher-ranked link (a
 container can appear above the choice), an unrequested link, a stale/missing
 choice, and every non-placement-routed node.
 
+**Who is in scope, and which branch is which.** A `placement-attach` op marks the
+attached content node, the container the host passed, and **every other offering
+container** of that zone name (`supervisor.ts:1747-1763`). The abort branch is
+entered only for a marked node that is **placement-routed** (`content` anchors)
+on a `placement` trigger. **The abort therefore never applies to content that
+has not resolved to a named placement:** `chosenName === null` (unplaced,
+token-terminated, or no request satisfied yet) is always **relevant** and
+recompiled — a newly offered zone can satisfy it. It also does not apply to a
+plain container with no `content` anchor (not placement-routed), nor to a
+non-placement trigger. The skip exists only for content that **already has a
+named placement choice** and where the changed zone ranks below it.
+
 **Today's effects** (`supervisor.ts:861-940`).
 
 - The trigger is read and **deleted** (`:883-884`) *before* the check, so a
