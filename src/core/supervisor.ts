@@ -959,10 +959,23 @@ export class Supervisor {
     })
   }
 
-  /** Parent-hop count — the pinned order's primary key (R2 union §2.1). */
+  /** Parent-hop count — the pinned order's primary key (R2 union §2.1).
+   *
+   *  CYCLE-SAFE: the engine supports parent cycles (a seeded anchor circle is a
+   *  `loop` chain — `stateFrom`/`pathKeyFrom`/`chainRoot` all guard with a `seen`
+   *  set, and `compile`'s `kinds` classifies a revisit `loop`). This walk runs
+   *  INSIDE the flush, synchronously, so an unguarded cycle would hang the whole
+   *  pass before any compile. On a revisit the depth reached is returned — the
+   *  exact value is irrelevant to the pin (a cyclic node's chain has no true
+   *  depth); only termination matters. */
   private static orderDepth(node: Node): number {
     let d = 0
-    for (let cur: Node | null = node.parent; cur !== null; cur = cur.parent) d += 1
+    const seen = new Set<NodeId>()
+    for (let cur: Node | null = node.parent; cur !== null; cur = cur.parent) {
+      if (seen.has(cur.id)) return d
+      seen.add(cur.id)
+      d += 1
+    }
     return d
   }
 

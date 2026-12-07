@@ -1098,3 +1098,96 @@ describe('R2-U11 — a node whose seam anchor was removed is a survivor and its 
     expect(seamParents(host), 'the seam unwound (DEFECT #10 reversion)').toBe(0)
   })
 })
+
+/* ================================================================== */
+/* R2-U12 — the pinned order must not hang on a parent cycle            */
+/* ================================================================== */
+
+/**
+ * `Supervisor.orderDepth` walks `node.parent` to pin the dirty/union order. A
+ * parent cycle (a graph shape the engine supports: `kinds` classifies it
+ * `loop`, `stateFrom`/`pathKeyFrom` guard with a `seen` set) would spin that
+ * walk forever — a SYNCHRONOUS hang inside the flush microtask, which no
+ * in-thread timeout can observe (vitest's per-test timer cannot fire while the
+ * event loop is blocked). The case therefore drives the real flush in a CHILD
+ * process and bounds it with `spawnSync`'s timeout: a re-introduced hang is
+ * killed and reported as `status === null`, never as a hung worker. That is the
+ * bounded, non-vacuous form (the red-first run against the unguarded code
+ * recorded exactly this timeout).
+ *
+ * Fixture: two dirty family survivors whose walk paths carry a target, so the
+ * union adds the provider universe — and the universe contains a SELF-CYCLIC
+ * provider (`D.parent === D`, D bearing the consumed name). D is a non-focus
+ * CONTEXT member of the union slice, so the only walk over its parent chain is
+ * the pin (`pinOrder` → `orderDepth`); the compile itself classifies it `loop`.
+ */
+describe('R2-U12 — a parent cycle in the union slice must not hang the pinned order', () => {
+  it('R2-U12 — the flush completes and the other survivors update when a cyclic provider enters the union slice', async () => {
+    const { spawnSync } = await import('node:child_process')
+    const { mkdtempSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { fileURLToPath, pathToFileURL } = await import('node:url')
+    const srcDir = fileURLToPath(new URL('../../src/core/', import.meta.url))
+    const mod = (file: string): string => pathToFileURL(join(srcDir, file)).href
+
+    const script = `
+import { Node } from ${JSON.stringify(mod('node.ts'))}
+import { Supervisor } from ${JSON.stringify(mod('supervisor.ts'))}
+import { Link } from ${JSON.stringify(mod('link.ts'))}
+
+function familyRoot(id) {
+  const root = new Node({ type: 'app' }, undefined, id)
+  const link = new Link({ name: 'parent-child' })
+  root.addAnchor('child', root, { priority: 0 }, link)
+  link.addAnchor({ role: 'parent', target: 'rootNode', options: {}, link })
+  return root
+}
+function childOf(parent, child) {
+  let link = parent.anchors.find((a) => a.role === 'parent')?.link
+  if (!link) { link = new Link({ name: 'parent-child' }); parent.addAnchor('parent', parent, {}, link) }
+  child.addAnchor('child', child, {}, link)
+  return child
+}
+
+const root = familyRoot('cyc-root')
+const S1 = childOf(root, new Node({ type: 'div' }, undefined, 'cyc-S1'))
+const S2 = childOf(root, new Node({ type: 'div' }, undefined, 'cyc-S2'))
+S1.addAnchor('target', 'cyc-a', {}, new Link({ name: 'component' }))
+S2.addAnchor('target', 'cyc-a', {}, new Link({ name: 'component' }))
+
+// the SELF-CYCLIC provider: D.parent === D, bearing the consumed name
+const D = new Node({ type: 'div' }, undefined, 'cyc-D')
+const dl = new Link({ name: 'parent-child' })
+D.addAnchor('child', D, {}, dl)
+dl.addAnchor({ role: 'parent', target: D, options: {}, link: dl })
+const src = D.addAnchor('source', 'cyc-a', {}, new Link({ name: 'component' }))
+src.value = 'cyclic'
+
+const sup = new Supervisor({ compileMode: 'family' })
+for (const n of [root, S1, S2, D]) sup.registerNode(n)
+sup.apply({ kind: 'state-slice', node: S1, mutation: [{ targetProp: 'content', mode: 'replace', value: 's1-new' }] })
+sup.apply({ kind: 'state-slice', node: S2, mutation: [{ targetProp: 'content', mode: 'replace', value: 's2-new' }] })
+await sup.flush()
+const states = sup.takePass2States()
+console.log('R2-RESULT ' + JSON.stringify({
+  keys: [...states.keys()].sort(),
+  s1: (states.get(S1.id) ?? []).map((cs) => cs.content),
+  s2: (states.get(S2.id) ?? []).map((cs) => cs.content),
+  dParentIsSelf: D.parent === D,
+}))
+`
+    const dir = mkdtempSync(join(tmpdir(), 'r2-cycle-'))
+    const file = join(dir, 'cycle-flush.mts')
+    writeFileSync(file, script, 'utf8')
+    const res = spawnSync(process.execPath, ['--import', 'tsx', file], { encoding: 'utf8', timeout: 4000 })
+    expect(res.status, `the cyclic flush must complete (status=${String(res.status)} signal=${String(res.signal)} stderr=${(res.stderr ?? '').slice(-400)})`).toBe(0)
+    const line = (res.stdout ?? '').split('\n').find((l) => l.startsWith('R2-RESULT '))
+    expect(line, 'the child must report the flush result').toBeDefined()
+    const out = JSON.parse(line!.slice('R2-RESULT '.length)) as { keys: string[]; s1: unknown[]; s2: unknown[]; dParentIsSelf: boolean }
+    expect(out.dParentIsSelf, 'fixture: the provider’s parent chain is really cyclic').toBe(true)
+    expect(out.keys, 'both survivors updated').toEqual(['cyc-S1', 'cyc-S2'])
+    expect(out.s1).toEqual(['s1-new'])
+    expect(out.s2).toEqual(['s2-new'])
+  }, 30000)
+})
