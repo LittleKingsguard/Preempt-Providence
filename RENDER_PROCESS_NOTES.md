@@ -1919,3 +1919,24 @@ list (specs + skill + summary + migration citations) is recorded there.
   `docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**; author rule
   `docs/skills/designing-pages.md` §6; R2 gate record §2.1/§8 + the 2026-12-07
   addendum; `docs/pending.md` R2 row. **No code change.**
+
+### 10.10.x — PLACEMENT-SKIP-IS-NOT-AN-UPDATE (2026-12-07)
+
+- **DECIDED (owner ruling): a node whose pass-2 update is aborted by the placement
+  silent-abort predicate is NOT updated in that tick — so it must not render and
+  must not fire any phase.** Required: no state regeneration, no
+  `pass2States`/`resolvedStates`/`__setResolved` write (including when the node
+  appears as a context member of another focus's slice), no re-emit, no
+  `state`/`diagnostic` events, no `after-compile`, **no `after-render`**.
+- **Also pinned:** the skip is **reason-aware** (only when the placement trigger
+  is the node's ONLY pending dirty reason — `pendingTriggers` alone cannot tell);
+  relevance is evaluated against the **pre-flush** `resolvedStates` snapshot.
+- **Current gap (OPEN defect `PLACEMENT-SKIP-STILL-RENDERS`):** the supervisor
+  still stores every grouped slice member (context refresh → re-emit) and runs
+  `after-render` over the original dirty list. Fix shape: pre-compute the skip
+  set, consume all triggers up front, add a non-placement reason set in
+  `markPass2`, drop skip ids from `grouped` before storing, exclude them from
+  `after-render`. No public API; `X.X.Y`; post-0.7.2.
+- **Encoding:** decision `docs/decisions.md` **`PLACEMENT-SKIP-IS-NOT-AN-UPDATE`**;
+  defect row `docs/defects.md` `PLACEMENT-SKIP-STILL-RENDERS`; R2 gate record §2.1
+  S6 + §2.2; `docs/pending.md` R2 row. **No code change in this pass.**

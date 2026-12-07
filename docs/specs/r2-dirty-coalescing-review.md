@@ -78,7 +78,7 @@ cost beats R3.
 | S3 | **`fallbackTermination` scans the whole slice** and its scan order is slice-array order, so a provider outside `S_f` can turn `none` into `term` or change the drop reason. ✎ **RECLASSIFIED 2026-12-07 — a DIAGNOSTICS-scope item:** it changes the drop REASON only (never a resolved hit); a reachability-scoped fallback removes even that. | `resolve.ts:192-201` |
 | S4 | **No parity oracle exists for a multi-dirty flush.** `pass2States`/`resolvedStates` are *replaced per node per focus* in `pass2Dirty` insertion order (`Set`, `supervisor.ts:831,862,900-907`), so the "expected" ancestor value is a function of op arrival order. The hazard is recorded only in a gate record and a code comment, with **two** failure modes: root-last = one whole-tree compile; leaf-last = the documented multi-provider arm loss. | `supervisor.ts:900-902`; `handoffs-review-11.md:101-103` |
 | S5 | **`after-compile` interleaving.** Today: compile → store → `after-compile` → events, per dirty node (`:898-923`); a handler mutating a later dirty node is visible to that node's compile. Under one union, all compiles precede all phases, so the mutation defers to the next flush. ✎ **WITHDRAWN AS A BLOCKER 2026-12-07** — same-flush `after-compile` mutation visibility is **not** a supported guarantee (`docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**); the union's deferral is not a contract change. | `supervisor.ts:898-923`; `handlers.ts:26-29,91-94`; `docs/specs/handlers.md` §4 |
-| S6 | **Placement skip vs `after-render`.** A placement-irrelevant node `continue`s before compile/`after-compile`/events (`:883-888`) but still gets `after-render` from the second loop over the original `dirty` (`:936-939`). A union must reproduce both halves. | `supervisor.ts:883-888,936-939` |
+| S6 | **Placement skip vs `after-render`.** A placement-irrelevant node `continue`s before compile/`after-compile`/events (`:883-888`) but still gets `after-render` from the second loop over the original `dirty` (`:936-939`). A union must reproduce both halves. ✎ **CORRECTED BY OWNER RULING 2026-12-07 — the `after-render` half is a DEFECT, not a requirement:** a non-updating node must not render and must not fire any phase (`docs/decisions.md` `PLACEMENT-SKIP-IS-NOT-AN-UPDATE`; defect row `PLACEMENT-SKIP-STILL-RENDERS`). The union requirement is the corrected one (§2.2). | `supervisor.ts:883-888,936-939` |
 | S7 | **Destroy/mint mid-pass.** Today the loop rechecks `!destroyed` before compiling (`:866-869`); a union has already compiled a node a later handler destroys, and cannot see one it mints. ✎ **the MUTATION half is WITHDRAWN with S5 (2026-12-07)**; the remaining requirement is robustness — the union must not crash on / resurrect a node destroyed during the flush, not parity with an unsupported same-flush destroy ordering. | `supervisor.ts:866-869,936-939` |
 | S8 | **Warning scoping has no union analogue.** `shouldWarn` is one id (`node.ts:1166-1167`); with one `focusNodeId` the other foci are silenced, with none every non-focus member warns. `CompileResult.warnings` is returned but never consumed by the supervisor, so there is no post-hoc replay channel. ✎ **RESOLVED BY SHAPE 2026-12-07 (owner proposal): a FOCUS SET plus a SILENCED-WARNING COUNT** — `compile(slice, { focusNodeIds })` gates `shouldWarn` by set membership and returns `silencedWarnings` (the number of suppressed warning occurrences). The union's focus set is the non-skipped dirty set (S6); per-focus adoption is the same field with one id. **To pin:** occurrence vs unique
 count, and the carrier (`CompileResult` additive field vs the flush report). | `node.ts:1166-1167,1170-1175`; `supervisor.ts:898` |
@@ -164,6 +164,21 @@ named placement choice** and where the changed zone ranks below it.
   Today's skip decision is therefore a function of op-arrival order, not a
   stable snapshot.
 
+**✎ OWNER RULING 2026-12-07 — a skipped node is NOT updated, so it must not render and
+must not fire any phase.** The two bullets above that describe `after-render` still
+running and a context refresh still re-emitting are the **current (defective)**
+behaviour, not the contract (defect row `PLACEMENT-SKIP-STILL-RENDERS`). The
+required semantics:
+
+- the skipped node's `pass2States`/`resolvedStates`/`__setResolved` are **not**
+  written, including when it appears as a slice member of another focus;
+- it is absent from the render snapshot, so it is **not re-emitted**;
+- it receives **no `after-compile` and no `after-render`**;
+- the skip is **reason-aware** — only when the placement trigger is the node's
+  ONLY pending dirty reason (a node also dirtied by a non-placement op updates
+  normally; `pendingTriggers` alone cannot tell);
+- relevance is evaluated against the **pre-flush** `resolvedStates` snapshot.
+
 **Union requirements (what S6 forces on the coalesced flush).**
 
 1. Evaluate **all** relevance decisions **before** the union compile, against a
@@ -173,12 +188,12 @@ named placement choice** and where the changed zone ranks below it.
    `hasPendingWork()` true and the flush alive.
 3. The union slice = the union of the focused slices of the **survivors**
    (non-skipped dirty nodes). A skipped node may still appear as a **context
-   member** of a survivor's slice — allowed, and identical to today's context
-   refresh. What must not happen is adding the skipped node's *own* slice
-   merely because it was dirty.
+   member** of a survivor's slice — but its grouped states are **dropped before
+   storing** (owner ruling), so the context compile cannot refresh it or re-emit
+   it. Do not add the skipped node's *own* slice merely because it was dirty.
 4. `after-compile` runs for **survivors only** (one per survivor, after the
    compile). A skipped node gets none.
-5. `after-render` runs for the **original dirty list** — skipped included,
+5. `after-render` runs for the **updated** set only — skipped nodes excluded,
    destroyed excluded (re-checked at that point) — after the event flush.
 6. `state`/`diagnostic` events are emitted per **survivor focus** only (the
    existing `cs.nodeId !== nodeId` focus filter becomes set membership).
@@ -645,7 +660,9 @@ sharper, the semantic gate is unchanged, R2 stays PARKED.**
 - **S4 flips:** the union is the *correct* deterministic answer; the per-focus store overwrites an
   ancestor with a leaf's partial-slice state (the recorded multi-provider arm loss). The remaining
   choice is union vs an order pin / do-not-overwrite rule — not "union vs parity".
-- **Still gating:** **S6** (the placement-skip half must still run `after-render`), **S8**
+- **Still gating:** **S6** (the placement skip is now a full skip — no update, no render,
+  no phase, reason-aware, pre-flush snapshot; the current `after-render`/context-refresh
+  behaviour is defect `PLACEMENT-SKIP-STILL-RENDERS`, owner ruling 2026-12-07), **S8**
   (warning scoping has no union analogue), the **value-record question** (does "providers render
   whether or not they have a target" retire the C2/C3 residual drop entirely?), the downstream
   "pays twice" ambiguity (the battery has no downstream loop), and the owner's
