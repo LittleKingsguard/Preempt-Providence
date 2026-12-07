@@ -258,10 +258,18 @@ Provident-Electron does today so the gap is not blocking.
 - **Suspected root cause.** `src/core/node.ts:623-647`: `get state()` calls
   `stateChildAnchor()` (an `anchors` scan) and `stateFrom(child, 0, new Set())`
   — a fresh `Set` and a full parent-chain walk on every read. `isInTree` is
-  `state === 'in-tree'`, so each separate read re-walks. The supervisor reads
-  it repeatedly per render: the dispatch paths (`supervisor.ts:538`, `:612`,
-  `:1623`, `:2028`), the compile pass (`node.ts:1172`, `:1338`, `:1596`), the
-  diff and the emit. There is no memoization in `0.7.0`.
+  `state === 'in-tree'`, so each separate read re-walks. The readers are the
+  dispatch paths (`supervisor.ts:538`, `:612`, `:1623`, `:2028`), the compile
+  pass (`node.ts:1172`, `:1338`, `:1596`), the emit liveness filter
+  (`render-helpers.ts:544-547`) and `get pathKey()`'s terminal read
+  (`node.ts:741`). **`diffMinimal` does not read it** (`render.ts:56-96`).
+  There is no memoization in `0.7.0`. **Gate corrections (2026-12-06):**
+  `serializeNode` hard-codes `state: 'in-tree'` (`serialize.ts:145`), so a
+  serialize-based parity test is vacuous; `Node.destroy()` does not set
+  `destroyed` — the flag is written only at `node.ts:980` (`markDestroyed`) and
+  `registry.ts:405` (`finalizeDestroyed`); and `pathKeyFrom` (30.5 ms vs
+  `stateFrom` 74.4 ms on the engine's d12 profile) is a second uncached
+  O(depth) walk under the same inputs.
 - **The invalidation trap any cache must cover.** The state depends on the
   ancestor chain, and not every state-affecting mutation goes through
   `addAnchor`: `reconcileParentTargets` (`node.ts:2113-2146`) **directly**
@@ -269,19 +277,28 @@ Provident-Electron does today so the gap is not blocking.
   add/remove event), and `destroy`/`Link.destroy` dissolve child edges. An
   epoch bumped only in `addAnchor`/`removeAnchor` would serve stale states
   after a seed/reparent.
-- **Proposed fix shape (upstream).** (a) Memoize the resolved state per node
-  for the current **attach generation**: a per-node `{epoch, value}` cache
-  keyed by a structural epoch bumped at every state-affecting mutation
-  (anchor add/remove, `Link` add/remove/destroy, `reconcileParentTargets`,
-  `destroy`, seam materialization) — **not** on content/props/css/handlers
-  writes, dirty turns or pipeline applies. Or (b) resolve all states in one
-  pass with a shared seen/stack and a cached state-child anchor. The app-side
-  lever (node count/depth) is the downstream's.
+- **Proposed fix shape (upstream).** A **module-global structural epoch** + a
+  leaf-module `WeakMap` memo for **both** `Node.state` and `Node.pathKey`.
+  `get state()` keeps `destroyed` first, then returns the cached value when
+  `entry.epoch === epoch`. Eight audited bump sites (bump before the write):
+  `Link.addAnchor`/`removeAnchor`/`destroy`, `detachNodeSafe`, `Node.orphan`,
+  `reconcileParentTargets`, `Node.markDestroyed`, `finalizeDestroyed` — **not**
+  content/props/css/handlers writes, dirty turns or pipeline applies.
+  `pathKey` is **getter-only** (a write-back is unsound on a cyclic parent
+  chain); the `state` in-walk write-back is a measured v1.1. The one-pass
+  resolver is **rejected** (compile materializes seams mid-slice). Enforcement:
+  `PP_STATE_CACHE_VERIFY=1` recount-on-hit + a `srcSites()` source-scan guard
+  over the five raw-write patterns. The contract amendments (`contract.md:208`,
+  `node.md:156/214/291/420`) land in the same pass. The app-side lever (node
+  count/depth) is the downstream's.
 - **Record.** Downstream `Provident-Electron`
   `strata/records/module-render-surface.md` §"The state-resolution hot path"
   (`D-33`; host half `D-491`); upstream OPEN row
   `D33-STATE-RESOLUTION-UNCACHED` in `docs/defects.md`; pending performance
-  item in `docs/pending.md`.
+  item in `docs/pending.md`. **Gate 2026-12-06 (three-agent, item 9):
+  PROCEED-AS-RESHAPED** — `docs/specs/d33-state-memoization-review.md`; version
+  `0.7.1` (`X.X.Y`) iff `src/index.ts` gains nothing. The reshaped v1 is
+  narrower than the filed wording; see the review's §4 and Q1-Q8.
 
 ## Handoff mechanics
 
