@@ -44,12 +44,11 @@ to pick up next.
 > `PASS1-ANCESTOR-REMERGE` (FIXED); red set `tests/unit/pass1-freshness.test.ts` PF-1..PF-9 (9/9);
 > measurements `docs/probes/pass1-freshness-2026-12-07.md` (new battery `scripts/measure-incremental-apply.mjs`).
 > **Pre-flight:** phase A **97 files / 1583 passed + 9 skipped**, phase B **14/14**; `typecheck` clean;
-> `npm pack` **115 files / 318,817 B / shasum `2a93f99d…` / 0 docs**; install-test imports the barrel (69
-> exports) + `core/node.js` at `0.7.2`. **⚠ SMOKE IS HOST-LOAD RED:** the growth guard read **10.53×**
-> (d10 686.2ms / d12 7224.8ms) on a load-9.76 host — the same build ran **GREEN 9.38×** earlier the same
-> day, and the breach reproduces on the pre-change baseline (`RUNTIME-FORK-PASS2-RATIO`); nothing weakened,
-> no bound moved. **The publish gate (`prepublishOnly` = tests + typecheck) stops at the live `FRS-9c`
-> assertion while the host is loaded** — publish from a quiet host (or accept the retry).
+> smoke **SMOKE OK** (growth guard **7.97×** vs 10×, margin 1.25×); `npm pack` **115 files / 318,817 B /
+> shasum `2a93f99d…` / 0 docs**; install-test imports the barrel (69 exports) + `core/node.js` at `0.7.2`;
+> **`npm publish --dry-run` exit 0**. ✎ A loaded-host attempt (load ~9-12) failed the live `FRS-9c`
+> (growth 10.53×) and once `ORD-P1` — environmental, reproduces on the pre-change baseline
+> (`RUNTIME-FORK-PASS2-RATIO`); nothing weakened, no bound moved — publish from a quiet host.
 > **CUT STATUS:** commit ✅ (`eece535…`), tag `v0.7.2` ✅ (object `898fb59…`), the three provenance cells
 > filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
 
