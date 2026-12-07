@@ -232,7 +232,13 @@ a leaf-module `WeakMap` memo for **both** `Node.state` and `Node.pathKey`,
 `PP_STATE_CACHE_VERIFY=1` + a `srcSites()` guard. The contract amendments
 (`contract.md:208`, `node.md:156/214/291/420`) land in the same pass. Implementation
 is behind the owner's answers to the review's Q1-Q8 and the normal red-first chain
-(item 8). Owning defect row: `docs/defects.md` **`D33-STATE-RESOLUTION-UNCACHED`**;
+(item 8). **Stage 0 read census (2026-12-06, `scripts/measure-state-reads.mjs`; report
+`docs/probes/r2-state-reads-2026-12-06.md`):** the downstream-shaped 206-node /
+41-dirty / depth-6-10 graph performs **540 `state` + 270 `pathKey` getter calls**
+and **1,405 `stateFrom` + 1,135 `pathKeyFrom` recursive hops** in the current
+per-focus compile (41 foci; union slice 50 nodes). A D-33 memo keeps the getter
+calls and collapses the repeated hops toward the distinct-node count (~50); the
+R2 union (Stage 0, not shipped) is 100/50 calls and 365/315 hops. Owning defect row: `docs/defects.md` **`D33-STATE-RESOLUTION-UNCACHED`**;
 the four-field handoff is `docs/HANDOFF.md` **Issue 9**; the downstream record is
 `Provident-Electron/strata/records/module-render-surface.md` §"The
 state-resolution hot path" (`D-33`; the host half is `D-491`).
