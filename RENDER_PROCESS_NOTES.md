@@ -1895,3 +1895,27 @@ list (specs + skill + summary + migration citations) is recorded there.
   d9 build leg 12,802 → 511) and the d9 build leg is ~6.5% faster, but the end-to-end win is small
   the noise band — pass-1 merging was never the bottleneck. Version class
   `X.X.Y`; **no cut in this pass** (`package.json` stays `0.7.1`).
+
+### 10.10.x — AFTER-COMPILE-NO-MUTATION-GUARANTEE (2026-12-07)
+
+- **DECIDED (owner ruling): running `after-compile` is supported; relying on a
+  MUTATION from it being visible to another dirty node's compile in the SAME
+  pass-2 flush is not.** The phase keeps its documented slot and ordering
+  (after `compile(slice)`, before the tick's events, `after-render` after the
+  events — `docs/specs/handlers.md` §4/H-H10). A body may still call
+  `ctx.clientAPI.apply`; the write is journaled/applied and its pass-2 effects
+  land in a **subsequent** flush. Whether a later dirty node in the *same*
+  flush observes it is implementation detail: today the per-dirty loop
+  (`supervisor.ts:861-940`) may expose it, a coalesced/union flush would not.
+  Pre-render host work belongs in `before-compile` or the op; the T7
+  populate-descendants pattern is "mutate now, render on the next flush".
+  Not enforced today (no rejection/warn) — containment is a separate decision.
+- **Consequence for R2:** gate S5 and the mutation half of S7 are withdrawn as
+  parity blockers; the acceptance cases R2-S6/S8 are re-scoped to the
+  documented non-guarantee + robustness. The remaining gating set is S1/S2
+  (emitted set), S3/S4 (resolution order/determinism), S6 (placement-skip phase
+  halves), S8 (warning scoping).
+- **Encoding:** owning spec note `docs/specs/handlers.md` §4; decision row
+  `docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**; author rule
+  `docs/skills/designing-pages.md` §6; R2 gate record §2.1/§8 + the 2026-12-07
+  addendum; `docs/pending.md` R2 row. **No code change.**

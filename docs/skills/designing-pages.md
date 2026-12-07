@@ -660,6 +660,11 @@ landing as closing a row it did not close:
 - **Phase handlers** (`phase`): `before-compile` (apply start, pre-op
   state) → `after-compile` (pass-2, before render) → `after-render` (after
   the tick's events flush; destroyed nodes skip). Reentrancy-guarded.
+- **Do not rely on mutations made in `after-compile`** (owner ruling
+  2026-12-07): the phase runs, but a `ctx.clientAPI.apply` from it is not
+  guaranteed to be visible to another node's compile in the same flush — its
+  pass-2 effects land in a later flush. Put pre-render changes in
+  `before-compile`/the op; the T7 populate pattern is "mutate, then re-render".
 - **HandlerContext**: `ctx.clientAPI` (the ONLY mutation channel — journaled,
   replayable), `ctx.supervisor`, `ctx.tree` (`getNode/allNodes/
   ancestorsOf/descendantsOf/getState`). Throwing bodies are contained.

@@ -77,9 +77,9 @@ cost beats R3.
 | S2 | **Slice-wide gates change the focus itself**, not only non-focus nodes: `hasAnyTarget`, `consumedNames`, `isResolutionParticipant`, `seamConsumedNames` are computed over the whole slice. | `node.ts:1280-1288,1318-1331` |
 | S3 | **`fallbackTermination` scans the whole slice** and its scan order is slice-array order, so a provider outside `S_f` can turn `none` into `term` or change the drop reason. | `resolve.ts:192-201` |
 | S4 | **No parity oracle exists for a multi-dirty flush.** `pass2States`/`resolvedStates` are *replaced per node per focus* in `pass2Dirty` insertion order (`Set`, `supervisor.ts:831,862,900-907`), so the "expected" ancestor value is a function of op arrival order. The hazard is recorded only in a gate record and a code comment, with **two** failure modes: root-last = one whole-tree compile; leaf-last = the documented multi-provider arm loss. | `supervisor.ts:900-902`; `handoffs-review-11.md:101-103` |
-| S5 | **`after-compile` interleaving.** Today: compile → store → `after-compile` → events, per dirty node (`:898-923`); a handler mutating a later dirty node is visible to that node's compile. Under one union, all compiles precede all phases, so the mutation defers to the next flush. | `supervisor.ts:898-923`; `handlers.ts:26-29,91-94` |
+| S5 | **`after-compile` interleaving.** Today: compile → store → `after-compile` → events, per dirty node (`:898-923`); a handler mutating a later dirty node is visible to that node's compile. Under one union, all compiles precede all phases, so the mutation defers to the next flush. ✎ **WITHDRAWN AS A BLOCKER 2026-12-07** — same-flush `after-compile` mutation visibility is **not** a supported guarantee (`docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**); the union's deferral is not a contract change. | `supervisor.ts:898-923`; `handlers.ts:26-29,91-94`; `docs/specs/handlers.md` §4 |
 | S6 | **Placement skip vs `after-render`.** A placement-irrelevant node `continue`s before compile/`after-compile`/events (`:883-888`) but still gets `after-render` from the second loop over the original `dirty` (`:936-939`). A union must reproduce both halves. | `supervisor.ts:883-888,936-939` |
-| S7 | **Destroy/mint mid-pass.** Today the loop rechecks `!destroyed` before compiling (`:866-869`); a union has already compiled a node a later handler destroys, and cannot see one it mints. | `supervisor.ts:866-869,936-939` |
+| S7 | **Destroy/mint mid-pass.** Today the loop rechecks `!destroyed` before compiling (`:866-869`); a union has already compiled a node a later handler destroys, and cannot see one it mints. ✎ **the MUTATION half is WITHDRAWN with S5 (2026-12-07)**; the remaining requirement is robustness — the union must not crash on / resurrect a node destroyed during the flush, not parity with an unsupported same-flush destroy ordering. | `supervisor.ts:866-869,936-939` |
 | S8 | **Warning scoping has no union analogue.** `shouldWarn` is one id (`node.ts:1166-1167`); with one `focusNodeId` the other foci are silenced, with none every non-focus member warns. `CompileResult.warnings` is returned but never consumed by the supervisor, so there is no post-hoc replay channel. | `node.ts:1166-1167,1170-1175`; `supervisor.ts:898` |
 
 S1/S2 are the decisive ones: they change **which nodes exist in the render**, not merely an
@@ -383,11 +383,16 @@ red→green).**
 - **R2-S5** *order pin*: two multi-dirty flushes, insertion order reversed; assert the union's
   `pass2States`/`resolvedStates` are equal (the new pin) and report today's inequality.
 - **R2-S6** *handler interleave* (S5): `A`'s `after-compile` applies a `state-slice` to dirty
-  `B`; assert `B`'s stored `props` under both.
+  `B`; assert `B`'s stored `props` under both. **✎ RE-SCOPED 2026-12-07 — NOT A PARITY REQUIREMENT:**
+  same-flush visibility is unsupported (`AFTER-COMPILE-NO-MUTATION-GUARANTEE`); assert the documented
+  non-guarantee instead (the write applies; `B`'s pass-2 reflects it on the NEXT flush; no same-flush claim
+  either way).
 - **R2-S7** *placement skip* (S6): irrelevant trigger ⇒ no `after-compile`, but `after-render`
   still runs; under the union the skipped focus contributes no members.
 - **R2-S8** *destroy mid-pass* (S7): `A`'s `after-compile` destroys dirty `B`; `B` neither
-  stored nor emitted.
+  stored nor emitted. **✎ RE-SCOPED 2026-12-07:** the same-flush destroy ordering is unsupported with S5;
+  the retained assertion is robustness only — the union does not crash on or resurrect a node destroyed during
+  the flush.
 
 ### Path parity (Stage 1)
 
@@ -518,9 +523,18 @@ sharper, the semantic gate is unchanged, R2 stays PARKED.**
   pre-memo; post-memo both arms re-merge once per dirty node, so the remaining
   union win is resolution/emission dedup only (which is the 3.4×). The **8.97×
   oracle remains unsupported**.
-- **Unchanged and still gating:** S1-S8 (a union slice changes every
-  slice-scoped gate; the benchmark's union is *larger* than a focused slice —
-  the whole tree at L8 — so exposure grows with the generation), the downstream
-  "pays twice" ambiguity (the battery has no downstream loop), and the owner's
+- **Withdrawn as blockers (owner ruling 2026-12-07):** **S5** (same-flush
+  `after-compile` mutation visibility) and the mutation half of **S7**
+  (destroy/mint mid-pass) — after-compile mutation is not a supported guarantee
+  (`docs/decisions.md` `AFTER-COMPILE-NO-MUTATION-GUARANTEE`). A union flush
+  deferring those writes is not a contract change. The acceptance cases R2-S6/S8
+  are re-scoped to the documented non-guarantee + robustness; S7 keeps only
+  "do not crash on / resurrect a destroyed node".
+- **Still gating:** **S1/S2** (the emitted set — a slice-consumed runtime
+  `valueRecord` that rendered per-focus can disappear in the union),
+  **S3/S4** (slice-order resolution/fallback + the determinism/order pin),
+  **S6** (the placement-skip half must still run `after-render`), **S8**
+  (warning scoping has no union analogue), the downstream "pays twice"
+  ambiguity (the battery has no downstream loop), and the owner's
   semantic/determinism ruling (`docs/pending.md` `PASS-2-BOUND-CHOICE`). This
   addendum supplies cost evidence only; it does not rule.

@@ -125,6 +125,20 @@ after-render
 | `after-compile` | pass-2 flush, right after `compile(slice)`, before events pushed | "after compile / before render" |
 | `after-render` | after the tick's events flush | last; destroyed nodes skip |
 
+**`after-compile` MUTATION IS NOT A GUARANTEE (owner ruling, 2026-12-07).**
+Running the phase is supported; relying on a *mutation* made from an
+`after-compile` body being observed by **another dirty node's compile in the
+same pass-2 flush** is not. The body may still call `ctx.clientAPI.apply` (the
+managed, journaled channel) — the write is applied and its pass-2 effects land
+in a **subsequent** flush — but intra-flush ordering/visibility is an
+implementation detail: today a later dirty node may observe it (the per-dirty
+compile loop), and a coalesced/union flush would not. Pre-render host work
+belongs in `before-compile` or the op itself. The T7 populate-descendants
+pattern remains valid as "mutate now, render on the next flush"; it does not
+pin same-flush sibling visibility. Not enforced today (no rejection/warn);
+containment is a separate decision. Contract:
+`docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**.
+
 The pass-2 (compile + `after-compile` + `after-render`) runs **regardless of
 whether an EventBridge is attached** — only the event push/flush is gated on
 `events`. Rejected / no-usable-state ops run `before-compile` (the hook fires
