@@ -30,10 +30,10 @@
  *    ids by ROLE, never by raw id).
  */
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
-import { Node } from '../../src/core/node.js'
+import { Node, reconcileParentTargets } from '../../src/core/node.js'
 import { Supervisor, focusedSliceFor } from '../../src/core/supervisor.js'
 import { EventBridge, type PreemptEvent } from '../../src/core/events.js'
-import { createLinkHub } from '../../src/core/translate.js'
+import { createLinkHub, translateLegacy } from '../../src/core/translate.js'
 import { rowsMint } from '../../src/core/ops.js'
 import { registerDefPrototypes } from '../../src/core/registry.js'
 import { childOf, familyLink } from '../helpers/fixtures.js'
@@ -428,9 +428,21 @@ function makeU4World(seed: string, reversed: boolean): U4Built {
   }
 }
 
-async function flushU4(w: U4World, order: [Node, Node]): Promise<Map<string, CompiledState[]>> {
+interface U4Flush {
+  states: Map<string, CompiledState[]>
+  rootBefore: Record<string, unknown>[]
+  rootAfter: Record<string, unknown>[]
+}
+
+async function flushU4(w: U4World, order: [Node, Node]): Promise<U4Flush> {
   const sup = new Supervisor({ hub: w.h, compileMode: 'family' })
   for (const n of w.all) sup.registerNode(n)
+  // Bootstrap the stored store (the pre-flush ancestor value the union must NOT
+  // touch): a full-tree family compile, recorded through the documented
+  // bootstrap channel.
+  sup.recordResolved(w.root.compile(w.all).actionable)
+  const rootBefore = storedSnapshot(sup, w.root.id)
+  expect(rootBefore.length, 'fixture: the bootstrap stored the ancestor').toBe(2)
   const values = new Map<Node, string>([[w.leaves[0], 'l1-new'], [w.leaves[1], 'l2-new']])
   for (const leaf of order) {
     expect(sup.apply({
@@ -440,29 +452,76 @@ async function flushU4(w: U4World, order: [Node, Node]): Promise<Map<string, Com
     }).status).toBe('applied')
   }
   await settle()
-  return sup.takePass2States()
+  return { states: sup.takePass2States(), rootBefore, rootAfter: storedSnapshot(sup, w.root.id) }
 }
 
-describe('R2-U4 — the multi-dirty union is order-independent and equals the full-tree oracle', () => {
-  it('R2-U4 — reversed insertion orders produce the identical pass-2 map, and the stored ancestor value equals compile(allNodes)', async () => {
+/**
+ * R2-U4 — RE-POINTED 2026-12-07 by the owner's §2.6 amendment (recorded
+ * reason): the union is FOCUS-ONLY in what it emits and stores. The previous
+ * version of this case asserted that the union stores the ancestor's
+ * full-context value — that mechanism is exactly what caused the S4 overwrite
+ * (the ancestor's stored state replaced by a union-derived copy) and the d12
+ * cost (a whole-tree `resolveArms`/`makeCs` pass over every non-focus member).
+ * The contract is now:
+ *   (1) the union's FOCUS states equal a full-tree `compile(allNodes)` oracle
+ *       for those nodes, in either insertion order;
+ *   (2) a non-focus ancestor's stored states are UNTOUCHED by the union flush
+ *       (it is context; "the ancestors' HTML doesn't change");
+ *   (3) the SINGLE-focus path still stores its slice members exactly as before
+ *       (the union is additive) — including the known per-focus partial-slice
+ *       overwrite of an ancestor (S4's pre-existing artifact, not a union
+ *       behaviour).
+ */
+describe('R2-U4 — the multi-dirty union is order-independent, focus-only, and leaves the ancestor untouched', () => {
+  it('R2-U4 — reversed insertion orders produce identical focus states; the focus states equal the compile(allNodes) oracle; the non-focus ancestor is untouched', async () => {
     const a = makeU4World('u4a', false)
     const b = makeU4World('u4b', true)
-    const statesA = await flushU4(a, a.applyOrder)
-    const statesB = await flushU4(b, b.applyOrder)
+    const runA = await flushU4(a, a.applyOrder)
+    const runB = await flushU4(b, b.applyOrder)
 
     // (1) Order independence: the normalized maps (keys + values) are equal.
-    expect(roleProjection(statesA, a.byId)).toEqual(roleProjection(statesB, b.byId))
+    expect(roleProjection(runA.states, a.byId)).toEqual(roleProjection(runB.states, b.byId))
 
-    // (2) The stored ancestor value is the FULL resolution, not the last
-    // writer's partial-slice copy.
-    const rootStates = statesA.get(a.root.id)
-    expect(rootStates, 'the ancestor must be stored by the union compile').toBeDefined()
-    expect(rootStates!.map((cs) => cs.bindings['u4-v']), 'root resolves BOTH providers').toEqual(['p2', 'p1'])
+    // (2) FOCUS-ONLY: the map holds the two focus leaves and nothing else —
+    // no ancestor, no sibling, no provider (the d12 cost shape).
+    expect(runA.states.has(a.root.id), 'the ancestor is NOT stored').toBe(false)
+    expect([...runA.states.keys()].sort()).toEqual([a.leaves[0].id, a.leaves[1].id].sort())
 
-    // (3) The oracle: a full-tree compile yields the same ancestor states.
+    // (3) The focus states equal the full-tree oracle for those nodes.
     const oracle = a.root.compile(a.all)
-    const oracleRoot = oracle.actionable.filter((cs) => cs.nodeId === a.root.id).map((cs) => proj(cs))
-    expect(rootStates!.map((cs) => proj(cs))).toEqual(oracleRoot)
+    for (const leaf of a.leaves) {
+      const stored = runA.states.get(leaf.id)
+      expect(stored, `the focus node ${leaf.id} must be stored`).toBeDefined()
+      expect(stored!.map((cs) => proj(cs))).toEqual(oracle.actionable.filter((cs) => cs.nodeId === leaf.id).map((cs) => proj(cs)))
+    }
+
+    // (4) The non-focus ancestor's stored states are UNTOUCHED (the union does
+    // not derive a replacement value for it).
+    expect(runA.rootAfter, 'the ancestor’s stored states must be untouched').toEqual(runA.rootBefore)
+    expect(runB.rootAfter, 'the ancestor’s stored states must be untouched').toEqual(runB.rootBefore)
+  })
+
+  it('R2-U4b — the SINGLE-focus path still stores its slice members (union additive), including the pre-existing partial-slice ancestor overwrite', async () => {
+    const w = makeU4World('u4c', false)
+    const sup = new Supervisor({ hub: w.h, compileMode: 'family' })
+    for (const n of w.all) sup.registerNode(n)
+    sup.recordResolved(w.root.compile(w.all).actionable)
+
+    // ONE dirty node: A (L1's parent) — its focused slice is root + A + L1 + P1
+    // (it does NOT contain B's branch).
+    expect(sup.apply({
+      kind: 'state-slice', node: w.all[1]!, // A
+      mutation: [{ targetProp: 'content', mode: 'replace', value: 'u4c-a-new' }],
+    }).status).toBe('applied')
+    await settle()
+    const states = sup.takePass2States()
+
+    // the per-focus path stores EVERY slice member (unchanged behaviour)
+    expect(states.has(w.root.id), 'single-focus stores the ancestor').toBe(true)
+    expect(states.has(w.leaves[0].id), 'single-focus stores the leaf').toBe(true)
+    // ...and the ancestor carries the PARTIAL-slice value (only P1 is reachable
+    // from A's slice) — the pre-existing S4 artifact, pinned as unchanged.
+    expect(states.get(w.root.id)!.map((cs) => cs.bindings['u4-v'])).toEqual(['p1'])
   })
 })
 
@@ -809,8 +868,24 @@ describe('R2-U8 — a mixed flush partitions by compile path', () => {
 /* R2-U9 (S8) — the focus set + the silenced-warning count             */
 /* ================================================================== */
 
-describe('R2-U9 — the union focus set scopes warnings; the silenced count is occurrence-based and resets', () => {
-  it('R2-U9 — survivors warn, non-survivors are silenced, the count reflects the suppressed occurrences and takeSilencedWarnings() resets', async () => {
+/**
+ * R2-U9 — RE-POINTED 2026-12-07 by the owner's §2.6 amendment (recorded
+ * reason): the union is FOCUS-ONLY, so a non-focus slice member never reaches
+ * the emit gate — it is context, contributes no `actionable`/`dropped` entry
+ * and raises no unresolved-reference warning at all. "Silenced" is therefore no
+ * longer the union's normal case for a context member: the count is 0 unless a
+ * suppressed site is reached. The case now pins:
+ *   (a) the focus survivor warns; the non-focus members produce NO console line,
+ *       NO state and NO drop/warning entry (the focus-only property);
+ *   (b) `takeSilencedWarnings()` is 0 for that compile (recorded reason above);
+ *   (c) a positive no-focus control warns for all three (anti-vacuity);
+ *   (d) the focus-set gate still SUPPRESSES AND COUNTS at the one site a
+ *       non-focus member can reach — the loop-classification warning (a graph
+ *       fact, cheap, no resolution): a cyclic non-focus pair in the slice is
+ *       silenced and counted, and its drop entries are withheld (focus-only).
+ */
+describe('R2-U9 — the union focus set: only focus members are resolved; the silenced count is occurrence-based and resets', () => {
+  it('R2-U9 — only the focus member resolves (no context state/warn/drop); the count is 0 there and still counts a suppressed loop warning', async () => {
     const focus = await focusOrFail()
     const h = createLinkHub()
     const root = familyRoot(h, 'u9-root')
@@ -824,25 +899,46 @@ describe('R2-U9 — the union focus set scopes warnings; the silenced count is o
     const cr = await unionCompile(root, [root, A, B], [A.id])
     const keys = unresolvedWarnKeys()
     expect(keys, 'the focused survivor warns').toContain(A.pathKey)
-    expect(keys, 'the non-survivor is silenced').not.toContain(B.pathKey)
-    expect(keys, 'the context member is silenced').not.toContain(root.pathKey)
-    // POSITIVE CONTROL (anti-vacuity): with NO focus set the same slice warns
-    // for all three — the suppression above is the focus set, not a missing warn.
-    focus.setCompileFocus(null)
+    expect(keys, 'the non-survivor is never resolved').not.toContain(B.pathKey)
+    expect(keys, 'the context member is never resolved').not.toContain(root.pathKey)
+    // FOCUS-ONLY: no state and no drop/warning entry for the context members.
+    expect(cr.actionable.map((cs) => cs.nodeId)).toEqual([A.id])
+    expect(cr.dropped.some((d) => d.arm[0] === B.id || d.arm[0] === root.id)).toBe(false)
+    expect(cr.warnings.filter((w) => w.pathKey === B.pathKey || w.pathKey === root.pathKey)).toEqual([])
+    // (b) nothing was suppressed — the context members never reached a site.
+    expect(focus.takeSilencedWarnings(), 'focus-only ⇒ no suppressed occurrence').toBe(0)
+
+    // (c) POSITIVE CONTROL (anti-vacuity): with NO focus set the same slice
+    // warns for all three.
     root.compile([root, A, B])
     const controlKeys = unresolvedWarnKeys()
     expect(controlKeys).toContain(A.pathKey)
     expect(controlKeys).toContain(B.pathKey)
     expect(controlKeys).toContain(root.pathKey)
-    expect(focus.takeSilencedWarnings(), 'two suppressed occurrences: the context root + the non-survivor').toBe(2)
-    expect(focus.takeSilencedWarnings(), 'read-and-reset').toBe(0)
 
-    // the compile result still reports both (silencing is console-only)
-    expect(cr.warnings.filter((w) => w.code === 'unresolved-reference').length).toBeGreaterThanOrEqual(2)
+    // (d) the gate still suppresses + COUNTS a reachable non-focus site: a
+    // parent-cycle pair (classified 'loop') in the slice, focus on A only.
+    const cycA = new Node(
+      { type: 'a', anchors: [{ role: 'child', target: 'u9-circle-b', parent: 'u9-circle-b' }] } as unknown as NodeBaseData,
+      h,
+      'u9-circle-a',
+    )
+    const cycB = new Node(
+      { type: 'b', anchors: [{ role: 'child', target: 'u9-circle-a', parent: 'u9-circle-a' }] } as unknown as NodeBaseData,
+      h,
+      'u9-circle-b',
+    )
+    reconcileParentTargets([cycA, cycB])
+    focus.takeSilencedWarnings()
+    const crCycle = await unionCompile(root, [root, A, cycA, cycB], [A.id])
+    expect(unresolvedWarnKeys().filter((k) => k.includes('u9-circle')), 'the cycle is not logged').toEqual([])
+    expect(focus.takeSilencedWarnings(), 'the suppressed loop warning is counted').toBe(2)
+    expect(focus.takeSilencedWarnings(), 'read-and-reset').toBe(0)
+    expect(crCycle.dropped.some((d) => d.arm[0] === cycA.id || d.arm[0] === cycB.id), 'focus-only: no context drop entries').toBe(false)
     expect(focus.compileFocus(), 'the focus set is cleared after the compile').toBeNull()
   })
 
-  it('R2-U9b — the SUPERVISOR exposes the additive takeSilencedWarnings() for the union flush', async () => {
+  it('R2-U9b — the SUPERVISOR exposes the additive takeSilencedWarnings(); a union flush stores/emits only the survivors', async () => {
     const focus = await focusOrFail()
     const h = createLinkHub()
     const root = familyRoot(h, 'u9b-root')
@@ -861,12 +957,14 @@ describe('R2-U9 — the union focus set scopes warnings; the silenced count is o
     }
     await settle()
 
-    expect(unresolvedWarnKeys(), 'the context root’s warning is suppressed by the focus set').not.toContain(root.pathKey)
-    expect(sup.takeSilencedWarnings(), 'the union compile silenced the context root’s warning').toBe(1)
+    const states = sup.takePass2States()
+    expect(states.has(root.id), 'the context ancestor is not stored').toBe(false)
+    expect([...states.keys()].sort()).toEqual([A1.id, A2.id].sort())
+    expect(unresolvedWarnKeys(), 'the context root is never resolved').not.toContain(root.pathKey)
+    expect(sup.takeSilencedWarnings(), 'focus-only ⇒ no suppressed occurrence').toBe(0)
     expect(focus.takeSilencedWarnings()).toBe(0)
 
-    // POSITIVE CONTROL (anti-vacuity): without a focus set root warns, so the
-    // suppression above is real (and the silenced count is non-vacuous).
+    // POSITIVE CONTROL (anti-vacuity): without a focus set root warns.
     root.compile([root, A1, A2])
     expect(unresolvedWarnKeys(), 'the control proves the warn exists').toContain(root.pathKey)
   })
@@ -930,5 +1028,73 @@ describe('R2-U10 — a single-focus flush keeps today’s states, events and pha
     expect(compileSpy.mock.instances[0]).toBe(A)
     expect(new Set((call[0] as Node[]).map((n) => n.id))).toEqual(new Set(focusedSliceFor(A, sup.allNodes()).map((n) => n.id)))
     expect(call[1]).toEqual({ focusNodeId: A.id })
+  })
+})
+
+/* ================================================================== */
+/* R2-U11 (amendment) — the focus-only skip must not strand a seam      */
+/* ================================================================== */
+
+/**
+ * §2.6 amendment, second half: a non-focus member is never seam-materialized,
+ * so the compile must not depend on context members to run the seam
+ * install/REVERSION. The justification is structural — a removed seam anchor
+ * dirties the node (the op/layer-removal path marks pass-2), so it is a
+ * SURVIVOR and therefore a focus member. This case pins that: the union group
+ * is ≥2 (so the union path, not the per-focus path, is exercised), the host is
+ * one of them, and its seam unwinds exactly as the per-focus path would.
+ */
+describe('R2-U11 — a node whose seam anchor was removed is a survivor and its seam unwinds (focus-only must not strand it)', () => {
+  it('R2-U11 — the removed seam anchor’s links are reverted by the union compile, and the host is a focus member', async () => {
+    const t = translateLegacy({
+      template: {
+        root: {
+          type: 'app',
+          component: [
+            { reference: 'u11menu', value: { type: 'nav', css: { classes: ['u11-menu-bar'] }, children: [{ type: 'span', content: 'logo' }] } },
+          ],
+          children: [
+            { type: 'div', props: { id: 'u11-layer-host' }, content: 'shell text' },
+            { type: 'div', props: { id: 'u11-sibling' }, content: 'sibling' },
+          ],
+        },
+      },
+      content: [],
+    } as never)
+    const sup = new Supervisor({ hub: createLinkHub(), compileMode: 'family' })
+    for (const n of t.nodes) sup.registerNode(n)
+    const host = t.root.children[0]!
+    const sibling = t.root.children[1]!
+    // the seam target anchor (the shape translate plans for a def binding)
+    host.addLayer({ id: 'u11-seam', sourceName: 'u11', anchors: [{ role: 'target', target: 'u11menu', options: { seam: 'children' } }] } as never)
+    // bootstrap: the seam installs (a seam parent anchor + the def-root child)
+    sup.recordResolved(t.root.compile(t.nodes).actionable)
+    const seamParents = (node: Node): number =>
+      node.anchors.filter((a) => a.role === 'parent' && (a.options as { seam?: unknown }).seam !== undefined).length
+    expect(seamParents(host), 'fixture: the seam installed').toBeGreaterThan(0)
+
+    // remove the generating layer ⇒ the anchor leaves; a structural change
+    // dirties the node. The sibling is dirtied in the SAME tick so the flush
+    // takes the UNION path (two family survivors).
+    host.removeLayer('u11-seam')
+    expect(host.anchors.some((a) => a.role === 'target' && a.target === 'u11menu'), 'fixture: the anchor left').toBe(false)
+    const compileSpy = vi.spyOn(Node.prototype, 'compile')
+    expect(sup.apply({
+      kind: 'state-slice', node: host,
+      mutation: [{ targetProp: 'content', mode: 'replace', value: 'shell text' }],
+    }).status).toBe('applied')
+    expect(sup.apply({
+      kind: 'state-slice', node: sibling,
+      mutation: [{ targetProp: 'content', mode: 'replace', value: 'sibling-2' }],
+    }).status).toBe('applied')
+    await settle()
+
+    // the union path really ran (one compile, not the per-focus path)
+    expect(compileSpy).toHaveBeenCalledTimes(1)
+    const states = sup.takePass2States()
+    expect(states.has(host.id), 'the seam host is a focus survivor').toBe(true)
+    expect(states.has(sibling.id)).toBe(true)
+    // the reversion ran: no stale seam parent anchor is left behind
+    expect(seamParents(host), 'the seam unwound (DEFECT #10 reversion)').toBe(0)
   })
 })

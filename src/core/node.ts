@@ -1253,6 +1253,19 @@ export class Node {
       unionFocus !== null
         ? unionFocus.has(node.id)
         : opts?.focusNodeId === undefined || opts.focusNodeId === node.id
+    /**
+     * R2 union (§2.6 amendment, 2026-12-07) — the union is FOCUS-ONLY in what it
+     * resolves, emits and stores: a non-focus slice member is CONTEXT ONLY. The
+     * owner's rulings ("if it's not updating, it shouldn't render"; "the
+     * ancestors' HTML doesn't change") make the context members resolution
+     * INPUT, never output: a removed/added seam anchor or any structural change
+     * dirties the node, so it is a SURVIVOR (a focus member) — a non-focus node
+     * has no pending change to publish. This is also the cost shape: the naive
+     * union resolved and materialized the whole union slice (`fitReference`'s
+     * descendant scan + `makeCs` per context member), which is what made the
+     * d12 runtime pass-2 ratio regress.
+     */
+    const isFocus = (node: Node): boolean => unionFocus === null || unionFocus.has(node.id)
 
     // dev aid: log this pass's node set + derived states (enabled explicitly)
     if (compilePassLogEnabled()) {
@@ -1324,8 +1337,14 @@ export class Node {
 
     const viable = new Set<NodeId>()
     for (const node of slice) {
+      // §2.6 amendment — a non-focus union member is CONTEXT: its viability is
+      // still classified (gating + arm termination read it), but it contributes
+      // no `dropped` entry. The classification warning below stays reachable
+      // (it is a graph fact, and it is where the focus gate's silenced count is
+      // observed).
+      const inFocus = isFocus(node)
       if (node.destroyed) {
-        dropped.push({ arm: [node.id], reason: 'owner-terminated' })
+        if (inFocus) dropped.push({ arm: [node.id], reason: 'owner-terminated' })
         continue
       }
       const kind = kinds.get(node.id)!
@@ -1333,19 +1352,19 @@ export class Node {
         warnings.push({ code: 'circular-source', pathKey: node.pathKey })
         if (shouldWarn(node)) console.warn('circular-source at', node.pathKey)
         else bumpSilencedWarnings()
-        dropped.push({ arm: [node.id], reason: 'loop' })
+        if (inFocus) dropped.push({ arm: [node.id], reason: 'loop' })
         continue
       }
       if (kind.kind === 'token' && kind.token === 'component') {
-        dropped.push({ arm: [node.id], reason: 'prototype-terminated' })
+        if (inFocus) dropped.push({ arm: [node.id], reason: 'prototype-terminated' })
         continue
       }
       if (kind.kind === 'token' && kind.token !== 'rootNode') {
-        dropped.push({ arm: [node.id], reason: 'owner-terminated' })
+        if (inFocus) dropped.push({ arm: [node.id], reason: 'owner-terminated' })
         continue
       }
       if (kind.kind === 'destroyed-owner') {
-        dropped.push({ arm: [node.id], reason: 'owner-terminated' })
+        if (inFocus) dropped.push({ arm: [node.id], reason: 'owner-terminated' })
         continue
       }
       if (kind.kind === 'unplaced') {
@@ -1358,7 +1377,7 @@ export class Node {
         )
         if (selfProviding) {
           viable.add(node.id)
-        } else {
+        } else if (inFocus) {
           dropped.push({ arm: [node.id], reason: 'owner-terminated' })
         }
         continue
@@ -1409,8 +1428,14 @@ export class Node {
       }
     }
     const onAncestorChain = (ancestor: Node, node: Node): boolean => {
+      // A `seen` guard: the compile's own chain classification is cycle-safe
+      // (`kinds` classifies a parent cycle as 'loop'), so the reachability walk
+      // must be too — an anchor cycle must not hang the union compile.
+      const seen = new Set<NodeId>()
       for (let cur: Node | null = node; cur !== null; cur = cur.parent) {
         if (cur === ancestor) return true
+        if (seen.has(cur.id)) return false
+        seen.add(cur.id)
       }
       return false
     }
@@ -1517,6 +1542,13 @@ export class Node {
     }
 
     for (const node of slice) {
+      // §2.6 amendment (2026-12-07) — CONTEXT MEMBERS ARE NOT UPDATED. A
+      // non-focus union member gets no seam materialization, no emit gate, no
+      // `makeCs`/`resolveArms` and no actionable state: it is resolution input
+      // only. Safe by construction: any change that would need the seam
+      // install/reversion (a removed/added seam anchor, a structural edit)
+      // DIRTIES the node, which makes it a survivor ⇒ a focus member.
+      if (!isFocus(node)) continue
       // D7/ALS-1..7 (G23-G28) — the seam materialization runs for EVERY
       // viable node (DEFECT #10: the reversion pass must also run for
       // nodes whose seam anchors were REMOVED — a target-less node still
