@@ -848,7 +848,12 @@ contents are `UNVERIFIED` in their own rows (they are not restated here).
 > 41-compile loop + the queued engine flush). The 8.97× is an oracle model; the only measured
 > redundancy is 12.4× visits. **Stage 0 (authorized now):** measure dirty-per-flush, the
 > union-vs-per-focus diff, the union cost with its own builder, and the downstream split — no
-> release. **Stage 1:** path/placement member dedupe (`0.7.1`) only if a multi-dirty path flush
+> release. **Stage 0 result (2026-12-06, `scripts/measure-pass2-dirty.mjs`; report
+> `docs/probes/r2-dirty-coalescing-2026-12-06.md`):** histogram `[41]`; the S1 `valueRecord`
+> divergence reproduced (1 node; benign control 0); union compile 0.5–1.7 ms vs per-focus
+> 1.9–6.4 ms, but the flush total is 9.3–18.7 ms, so the end-to-end win is a minority (not
+> 8.97×); the host loop (1.4–2.6 ms) and the engine flush both run; no multi-dirty path flush
+> observed, so Stage 1 is not triggered. **R2-A is not justified by the measurement.** **Stage 1:** path/placement member dedupe (`0.7.1`) only if a multi-dirty path flush
 > is measured; re-pin `path-fork-e2e.test.ts:400/:437`. **Stage 2:** family union (`0.8.0`) only
 > on an owner semantic ruling and if it beats R3. **No new `markDirty`** — `Node.markDirty(scope)`
 > already exists; fold a sync entry into the pending `Supervisor.invalidate`.

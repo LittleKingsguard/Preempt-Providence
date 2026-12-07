@@ -252,7 +252,16 @@ not a parity optimization; the downstream pays twice (its own 41-compile loop
 plus the queued engine flush); the 8.97× is an oracle model (the only measured
 redundancy is 12.4× visits). **Stage 0 (authorized now, no release):** measure
 the dirty-per-flush histogram, the union-vs-per-focus deep diff, the union cost
-with its own builder, and the downstream split. **Stage 1:** path/placement
+with its own builder, and the downstream split. **Stage 0 result (2026-12-06,
+`scripts/measure-pass2-dirty.mjs`, report `docs/probes/r2-dirty-coalescing-2026-12-06.md`):**
+the 41-dirty fixture flushes `[41]`; the S1 `valueRecord` divergence reproduced
+(1 node; benign control 0); the union compile is **0.5-1.7 ms** vs **1.9-6.4 ms**
+per-focus, but the flush total is **9.3-18.7 ms**, so the end-to-end win is a
+minority (not 8.97×); the host loop (**1.4-2.6 ms**) and the engine flush
+(**9.3-18.7 ms**) both run; no multi-dirty path flush was observed (the derived
+pages are one bootstrap pass), so **Stage 1 is not triggered**. **R2-A is not
+justified by the measurement; the family union remains a semantic/determinism
+decision; no release.** **Stage 1:** path/placement
 member dedupe (`0.7.1`) only if a multi-dirty path flush is measured; re-pin
 `path-fork-e2e.test.ts:400/:437`. **Stage 2:** family union (`0.8.0`) only on an
 owner semantic ruling and only if it beats R3. **No new `markDirty`** —
@@ -261,4 +270,4 @@ should fold into the pending `Supervisor.invalidate`.
 
 | Item | Filed (date) | Status / revisit condition | Design constraints recorded |
 | --- | --- | --- | --- |
-| **R2 — per-generation dirty-set coalescing / `markDirty`/`compileDirty`** | 2026-12-06 | **PARKED — gate verdict PARK.** Revisit if Stage 0 measures a multi-dirty flush on a real page: path-mode → Stage 1; family-mode → the owner's semantic ruling + Stage 2 spec. If every flush is single-dirty, close R2-A as inapplicable. | The spec MUST name exactly one algorithm: (A) union compile, (B) per-node first-writer memo, (C) identity-keyed memo, (D) host-side union probe, (E) path/placement member dedupe. "Check off when crossed" is B, not A. The union changes `hasAnyTarget`/`consumedNames`/`seamConsumedNames` (`node.ts:1280-1331`), so it can drop a `valueRecord` the per-focus compile emitted; `fallbackTermination` scans the union slice (`resolve.ts:192-201`); `pass2States` is last-wins and unpinned (`supervisor.ts:900-907`; `handoffs-review-11.md:101-103`). The dirty order must be pinned (depth, then id). Per-focus attribution needs every `S_f` for events/warnings, so it cannot skip slice construction. The union builder must be purpose-built (not `focusedSliceFor` × k); `fitReference` rebuilds its slice set per call (`resolve.ts:229-230`). A public sync entry is `X.Y.X`; the family union is `X.Y.X` or `Y.X.X` (owner). Sequence D-33 first; the savings are not additive. |
+| **R2 — per-generation dirty-set coalescing / `markDirty`/`compileDirty`** | 2026-12-06 | **PARKED — gate verdict PARK.** Revisit if Stage 0 measures a multi-dirty flush on a real page: path-mode → Stage 1; family-mode → the owner's semantic ruling + Stage 2 spec. If every flush is single-dirty, close R2-A as inapplicable. | The spec MUST name exactly one algorithm: (A) union compile, (B) per-node first-writer memo, (C) identity-keyed memo, (D) host-side union probe, (E) path/placement member dedupe. "Check off when crossed" is B, not A. The union changes `hasAnyTarget`/`consumedNames`/`seamConsumedNames` (`node.ts:1280-1331`), so it can drop a `valueRecord` the per-focus compile emitted; `fallbackTermination` scans the union slice (`resolve.ts:192-201`); `pass2States` is last-wins and unpinned (`supervisor.ts:900-907`; `handoffs-review-11.md:101-103`). The dirty order must be pinned (depth, then id). Per-focus attribution needs every `S_f` for events/warnings, so it cannot skip slice construction. The union builder must be purpose-built (not `focusedSliceFor` × k); `fitReference` rebuilds its slice set per call (`resolve.ts:229-230`). A public sync entry is `X.Y.X`; the family union is `X.Y.X` or `Y.X.X` (owner). Sequence D-33 first; the savings are not additive. **Stage 0 (2026-12-06): R2-A not justified — histogram `[41]`; S1 reproduced; union 0.5–1.7 ms vs per-focus 1.9–6.4 ms, flush total 9.3–18.7 ms; host+engine both run; no multi-dirty path flush observed (Stage 1 not triggered).** |
