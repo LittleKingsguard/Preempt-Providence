@@ -11,15 +11,13 @@ to pick up next.
 ## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
 
 > `package.json`/`package-lock.json` are **0.7.1**. The release row (`docs/releases.md` 0.7.1) and the
-> index row (`docs/decisions.md` `RELEASE-0.7.1`) are written with **`PENDING`** provenance.
+> index row (`docs/decisions.md` `RELEASE-0.7.1`) record the release commit **`4fd018483d92e5377a8ddd8dc3371062ba475eaf`** / date **`2026-12-06`**; the tag **`v0.7.1`** (object `1abb891bb08ac8bcac070cd06e2f90e29fcf35f5`) is created; the **publish is OWED**.
 > **Contents by reference:** `STATE-MEMO-STRUCTURAL-EPOCH` (spec `docs/specs/state-memo.md`; gate
 > `docs/specs/d33-state-memoization-review.md`; red set `tests/unit/state-memo.test.ts` SC-1..SC-16,
 > 16/16; contract prose `contract.md`/`node.md` amended). **Pre-flight:** phase A **96 files / 1574
 > passed + 9 skipped**, phase B **14/14**; `typecheck` clean; `demo:smoke` exit 0 (growth guard
 > 8.39×, margin 1.19×); `npm pack` **115 files / 317,781 B / shasum `48d0afdc…` / 0 docs**; the
-> tarball install-test imports the barrel + `core/node.js` at `0.7.1`. **OWED AT THE CUT (item 12,
-> same pass):** commit, annotated tag `v0.7.1`, fill the three `PENDING` cells, then `npm publish
-> --otp=<code>` (the account is `auth-and-writes`).
+> tarball install-test imports the barrel + `core/node.js` at `0.7.1`. **CUT STATUS:** commit ✅ (`4fd0184…`), tag `v0.7.1` ✅ (object `1abb891…`), the three provenance cells filled ✅; **PUBLISH OWED** — run `npm publish --otp=<code>` (or an Automation token; the account is `auth-and-writes`).
 
 ## ✎ PREPARED 2026-12-06 — `0.7.0` (the `component-bind` minor; NOT TAGGED/PUBLISHED)
 
