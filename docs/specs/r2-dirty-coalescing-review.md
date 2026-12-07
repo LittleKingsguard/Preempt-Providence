@@ -80,7 +80,8 @@ cost beats R3.
 | S5 | **`after-compile` interleaving.** Today: compile → store → `after-compile` → events, per dirty node (`:898-923`); a handler mutating a later dirty node is visible to that node's compile. Under one union, all compiles precede all phases, so the mutation defers to the next flush. ✎ **WITHDRAWN AS A BLOCKER 2026-12-07** — same-flush `after-compile` mutation visibility is **not** a supported guarantee (`docs/decisions.md` **`AFTER-COMPILE-NO-MUTATION-GUARANTEE`**); the union's deferral is not a contract change. | `supervisor.ts:898-923`; `handlers.ts:26-29,91-94`; `docs/specs/handlers.md` §4 |
 | S6 | **Placement skip vs `after-render`.** A placement-irrelevant node `continue`s before compile/`after-compile`/events (`:883-888`) but still gets `after-render` from the second loop over the original `dirty` (`:936-939`). A union must reproduce both halves. | `supervisor.ts:883-888,936-939` |
 | S7 | **Destroy/mint mid-pass.** Today the loop rechecks `!destroyed` before compiling (`:866-869`); a union has already compiled a node a later handler destroys, and cannot see one it mints. ✎ **the MUTATION half is WITHDRAWN with S5 (2026-12-07)**; the remaining requirement is robustness — the union must not crash on / resurrect a node destroyed during the flush, not parity with an unsupported same-flush destroy ordering. | `supervisor.ts:866-869,936-939` |
-| S8 | **Warning scoping has no union analogue.** `shouldWarn` is one id (`node.ts:1166-1167`); with one `focusNodeId` the other foci are silenced, with none every non-focus member warns. `CompileResult.warnings` is returned but never consumed by the supervisor, so there is no post-hoc replay channel. | `node.ts:1166-1167,1170-1175`; `supervisor.ts:898` |
+| S8 | **Warning scoping has no union analogue.** `shouldWarn` is one id (`node.ts:1166-1167`); with one `focusNodeId` the other foci are silenced, with none every non-focus member warns. `CompileResult.warnings` is returned but never consumed by the supervisor, so there is no post-hoc replay channel. ✎ **RESOLVED BY SHAPE 2026-12-07 (owner proposal): a FOCUS SET plus a SILENCED-WARNING COUNT** — `compile(slice, { focusNodeIds })` gates `shouldWarn` by set membership and returns `silencedWarnings` (the number of suppressed warning occurrences). The union's focus set is the non-skipped dirty set (S6); per-focus adoption is the same field with one id. **To pin:** occurrence vs unique
+count, and the carrier (`CompileResult` additive field vs the flush report). | `node.ts:1166-1167,1170-1175`; `supervisor.ts:898` |
 
 S1/S2 are the decisive ones **for the naive union as literally written** (`compile(⋃ focusedSlice)`
 with the existing slice-wide gates): they change **which nodes exist in the render**, not merely an
@@ -118,6 +119,67 @@ resolution"; it is "today's stored ancestor value is order-dependent and partial
 union or with an order pin / a do-not-overwrite rule, but do not call the partial value parity".
 
 ---
+
+### 2.2 S6 in detail — the placement silent-abort and its `after-render` half
+
+**The predicate** (`resolve.ts:322-337`). For a placement-routed node (it carries
+`content` anchors), with its current chosen name (`activePlacementOf` over the
+**last stored** `resolvedStates`; `null` = no satisfied request) and the changed
+link name from the trigger: the change is **irrelevant** — and the compile is
+silently aborted — exactly when the chosen name is non-null, the changed link is
+**not** the chosen name, both names are in the node's ordered `content` request
+list, and the changed link ranks **below** the chosen one. Everything else is
+conservatively **relevant**: the chosen link itself, a higher-ranked link (a
+container can appear above the choice), an unrequested link, a stale/missing
+choice, and every non-placement-routed node.
+
+**Today's effects** (`supervisor.ts:861-940`).
+
+- The trigger is read and **deleted** (`:883-884`) *before* the check, so a
+  skipped node does not retry.
+- On skip: no `compile` / `compilePath` / `compilePathSlice`, no own
+  `pass2States`/`resolvedStates`/`node.__setResolved` refresh, **no
+  `after-compile`**, no `state`/`diagnostic` events. Its stored states remain.
+- The second loop (`:936-939`) runs `after-render` over the **original** dirty
+  list (minus destroyed), so the skipped node **still gets `after-render`**.
+- The skip is **focus-scoped, not membership-scoped**: if another dirty node's
+  slice includes the skipped node, the flush stores that compile's grouped
+  states for every slice member (`:900-906`), so the skipped node's states can
+  still be refreshed **as context** and re-emitted. The skip prevents its *own*
+  compile and its own phases/events — not a context refresh by another focus.
+- **Order dependence already present:** the predicate reads `resolvedStates`,
+  which earlier dirty nodes in the same flush may have refreshed (`:905-907`).
+  Today's skip decision is therefore a function of op-arrival order, not a
+  stable snapshot.
+
+**Union requirements (what S6 forces on the coalesced flush).**
+
+1. Evaluate **all** relevance decisions **before** the union compile, against a
+   **pre-flush snapshot** of `resolvedStates` — this both preserves the
+   predicate's meaning and removes the order dependence (pin it).
+2. Consume **all** `pendingTriggers` up front; leaving one behind keeps
+   `hasPendingWork()` true and the flush alive.
+3. The union slice = the union of the focused slices of the **survivors**
+   (non-skipped dirty nodes). A skipped node may still appear as a **context
+   member** of a survivor's slice — allowed, and identical to today's context
+   refresh. What must not happen is adding the skipped node's *own* slice
+   merely because it was dirty.
+4. `after-compile` runs for **survivors only** (one per survivor, after the
+   compile). A skipped node gets none.
+5. `after-render` runs for the **original dirty list** — skipped included,
+   destroyed excluded (re-checked at that point) — after the event flush.
+6. `state`/`diagnostic` events are emitted per **survivor focus** only (the
+   existing `cs.nodeId !== nodeId` focus filter becomes set membership).
+7. Path mode: the skip precedes the mode branch, so the same ordering applies
+   (Stage 1 must not mix a skipped path-mode node's slice into the union).
+8. The **focus set** in requirement 4 is the same set S8's warning scoping
+   uses — S6 and S8 share one mechanism (`focusNodeIds` + the silenced count).
+
+**Tests to pin:** the existing R2-S7 ("irrelevant trigger ⇒ no
+`after-compile`, but `after-render` still runs") plus a new pre-flush-snapshot
+case: two dirty placement nodes where the first's compile would refresh the
+second's `resolvedStates` and flip its skip decision; assert the union decides
+both from the pre-flush snapshot, in both insertion orders.
 
 ## 3. Is it a good idea, right owner, right layer?
 
