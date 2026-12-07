@@ -685,6 +685,85 @@ export class Supervisor {
     return focusedSliceFor(node, () => this.allNodes())
   }
 
+  /**
+   * R2 union slice (contract §2.4 + the 2026-12-07 cost amendment) — the union
+   * of the survivors' focused slices, built ONCE per flush instead of
+   * `focusedSliceFor` per survivor.
+   *
+   * THE SET IS IDENTICAL to `∪ focusedSliceFor(node)`: every survivor
+   * contributes its ancestor chain (inclusive) + its subtree closure, and the
+   * provider universe (source/duplex-bearing nodes) is added when ANY survivor's
+   * walk path carries a target AND that survivor's hub does not answer for a
+   * consumed name — `focusedSliceFor`'s condition, evaluated per survivor over
+   * the same closure. The ORDER is pinned (depth, then id) by the caller's
+   * `pinOrder` use below, exactly as before.
+   *
+   * WHY: the measured d12 profile (temporary instrumentation, 2026-12-07) split
+   * pass-2 as union slice build **1503.7 ms of 2377.9 ms** (63%) vs the union
+   * compile 247.9 ms (10%) at d12, and **114.3 / 39.0 ms** at d10. The scan, not
+   * the result, was the cost: 4216 per-survivor calls each iterated ALL 4095
+   * registry nodes in the universe pass (17.3M iterations) while the returned
+   * slices were only ~11-13 nodes (`maxSlice=13`) — the universe's provider
+   * predicate matched almost nothing on this page. This builder runs that scan
+   * ONCE for the whole union. The per-FOCUS path (`focusedSliceFor`) is
+   * untouched (contract §1.1).
+   */
+  private unionSliceFor(nodes: readonly Node[]): Node[] {
+    const set = new Map<NodeId, Node>()
+    let needUniverse = false
+    for (const node of nodes) {
+      // this survivor's own closure — ancestors (inclusive) + its subtree
+      const local = new Map<NodeId, Node>()
+      for (let cur: Node | null = node; cur !== null; cur = cur.parent) {
+        if (local.has(cur.id)) break // a parent cycle: the compile classifies it 'loop'; never hang here
+        local.set(cur.id, cur)
+      }
+      const walked = new Set<NodeId>()
+      const stack: Node[] = [node]
+      while (stack.length > 0) {
+        const d = stack.pop()!
+        if (walked.has(d.id)) continue
+        walked.add(d.id)
+        local.set(d.id, d)
+        for (const c of d.children) stack.push(c)
+      }
+      // `focusedSliceFor`'s universe condition, on THIS survivor's closure
+      const names = new Set<string>()
+      let pathHasTarget = false
+      for (const n of local.values()) {
+        for (const a of n.anchors) {
+          if (a.role !== 'target' || typeof a.target !== 'string') continue
+          pathHasTarget = true
+          names.add(a.target)
+        }
+      }
+      if (pathHasTarget) {
+        let hubAnswers = false
+        const hub = node.hubFor
+        if (hub) {
+          for (const name of names) {
+            if (hub.linkFor(name, 'component').anchors.length > 0) {
+              hubAnswers = true
+              break
+            }
+          }
+        }
+        if (!hubAnswers) needUniverse = true
+      }
+      for (const [id, n] of local) if (!set.has(id)) set.set(id, n)
+    }
+    // the provider universe — ONE scan for the whole union (the d12 cost fix)
+    if (needUniverse) {
+      for (const n of this.allNodes()) {
+        if (set.has(n.id)) continue
+        if (n.anchors.some((a) => (a.role === 'source' || a.role === 'duplex') && typeof a.target === 'string')) {
+          set.set(n.id, n)
+        }
+      }
+    }
+    return Supervisor.pinOrder([...set.values()])
+  }
+
   /** POST-BOOTSTRAP-EMIT-DROP (R-1 §4.4(4)) — the `path`-mode slice compile:
    *  merge the actionable states of EVERY member's own `compilePath`. A member
    *  only ever mints its OWN path-states (`mintPathState` keys them by the
@@ -997,18 +1076,11 @@ export class Supervisor {
           results.set(node.id, cr)
           store(cr)
         } else if (unionGroup.length > 1) {
-          const seen = new Set<NodeId>()
-          const members: Node[] = []
-          for (const node of unionGroup) {
-            for (const m of this.focusedSlice(node)) {
-              if (seen.has(m.id)) continue
-              seen.add(m.id)
-              members.push(m)
-            }
-          }
-          // the union slice is ordered by depth then id (deduped by id) so the
-          // compile's emit/fallback order is pinned, not slice-insertion-bound.
-          const unionSlice = Supervisor.pinOrder(members)
+          // R2 union slice (§2.4) — built ONCE for the whole union: the same SET
+          // as `∪ focusedSliceFor(survivor)` (closures merged, the provider
+          // universe scanned once), pinned by depth then id so the compile's
+          // emit/fallback order is not slice-insertion-bound.
+          const unionSlice = this.unionSliceFor(unionGroup)
           const focusIds = new Set<NodeId>(unionGroup.map((n) => n.id))
           setCompileFocus(focusIds)
           let unionResult: CompileResult
