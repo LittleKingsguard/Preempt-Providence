@@ -1862,3 +1862,35 @@ list (specs + skill + summary + migration citations) is recorded there.
   correction recorded in the decision row: SC-4/SC-9 do not discriminate
   against a bump-only `Link.addAnchor` policy (the re-home and the slot attach
   both call it; the clone is cold); SC-5/SC-6 do.
+
+### 10.10.x — PASS1-FRESHNESS-MEMO (2026-12-07)
+
+- **DECIDED: `Node.compileLocal()` is a no-op while the node's `layers` array
+  is element-identical to the snapshot its current `pass1` was merged from.**
+  `pass1` is a pure function of the frozen `base` + the ordered `layers`, so
+  the snapshot (`pass1From`, taken at the end of every merge) is a sound
+  freshness key: push / splice / filter-reassignment / index replacement /
+  whole-array reset all change length or element identity. **In-place
+  mutation of an already-merged layer object is forbidden** by the contract —
+  add or replace the layer instead (audited: no `src/**` site does it, and
+  `layers` is read-only outside `node.ts`). `base` is `readonly` +
+  `Object.freeze` and never reassigned; its nested records are treated as
+  immutable.
+- **Why:** `compile(slice)` calls `compileLocal()` on EVERY slice member, and
+  the focused slice is the dirty node plus its ancestor chain
+  (`focusedSliceFor`), so a one-node write re-merged the whole ancestor chain's
+  pass-1 (13-14 nodes at d8-d12). The ancestors are CONTEXT (resolution +
+  path construction), not recompute targets.
+- **Not a pass-2 cache:** resolution, bindings, `pathKey`, seam
+  materialization and the family (`children`) walk are NOT memoized — a
+  changed provider, a moved child or a structural edit still re-derives. R2
+  (dirty-set coalescing) stays PARKED.
+- **Encoding:** contract + red set (PF-1…PF-9, 9/9) + trio:
+  `docs/specs/pass1-freshness.md`; measurements
+  `docs/probes/pass1-freshness-2026-12-07.md` (the new incremental ClientAPI
+  battery `scripts/measure-incremental-apply.mjs`); decision row
+  `docs/decisions.md` **`PASS1-FRESHNESS-MEMO`**; defect row
+  `docs/defects.md` `PASS1-ANCESTOR-REMERGE` FIXED. **Honest result:** the
+  redundant re-merge is gone (13→1 at d8) but the end-to-end win is inside
+  the noise band — pass-1 merging was never the bottleneck. Version class
+  `X.X.Y`; **no cut in this pass** (`package.json` stays `0.7.1`).

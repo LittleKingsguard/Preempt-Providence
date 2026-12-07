@@ -8,6 +8,28 @@ circled back to on resolution. Parked/pending decisions and speculative
 proposals live in `docs/pending.md` — this file is the work queue of what
 to pick up next.
 
+## ✎ LANDED 2026-12-07 — pass-1 freshness memo (NOT released; no version bump)
+
+> **What:** `Node.compileLocal()` is now a no-op while the node's `layers` array is element-identical
+> to the snapshot its current `pass1` was merged from (`pass1From`), so the focused compile's ancestor
+> chain stays in the slice as CONTEXT without re-merging pass-1. Contract
+> `docs/specs/pass1-freshness.md`; decision `docs/decisions.md` `PASS1-FRESHNESS-MEMO`; defect row
+> `docs/defects.md` `PASS1-ANCESTOR-REMERGE` (FIXED); red set `tests/unit/pass1-freshness.test.ts`
+> PF-1..PF-9.
+> **Battery (NEW, reusable):** `scripts/measure-incremental-apply.mjs` — builds the graph over
+> sequential `ClientAPI.apply` + `flush` renders (one `layer-apply` per parent per level, then one
+> content `state-slice` per leaf) and compares the final output against a bootstrap twin. Baseline vs
+> memo at d8/d9: ancestor re-merges **13→1 / 14→1**, output parity OK, wall time unchanged.
+> **Honest result:** the redundant work is gone but the end-to-end win is inside the noise band
+> (fork-page d12 pass-2 median difference 0.6%) — pass-1 merging was never the bottleneck. Report:
+> `docs/probes/pass1-freshness-2026-12-07.md`.
+> **⚠ Measurement-host note:** on this host the runtime fork pages read d12 pass-2 **~4.3-5.2s**
+> (recorded band ~1.3-1.6s) and the growth guard breaches **with the change reverted too**
+> (baseline 9.0-9.7×, memo 9.7-10.1×). Not a regression from this change; the `RUNTIME-FORK-PASS2-RATIO`
+> residual/levers row stays the owner.
+> **Next lever for the ancestor-recompile cost:** R2 (union coalescing) remains PARKED pending the
+> owner's semantic ruling; the measured redundancy is in slice construction + resolution, not pass-1.
+
 ## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
 
 > `package.json`/`package-lock.json` are **0.7.1**. The release row (`docs/releases.md` 0.7.1) and the

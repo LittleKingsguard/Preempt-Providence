@@ -512,6 +512,18 @@ export class Node {
     handlers: unknown[]
     derived: DerivedDecl | undefined
   }
+  /** PASS-1 FRESHNESS (spec `pass1-freshness.md`) — the `layers` snapshot the
+   *  current `pass1` was merged from. `compile(slice)` calls `compileLocal()`
+   *  on EVERY slice member, and the focused slice is the dirty node plus its
+   *  ancestor chain, so without this snapshot a one-node write re-merges the
+   *  whole ancestor chain. `compileLocal()` is a no-op while `layers` is
+   *  element-identical to this array (same length, same object identities in
+   *  the same order) — every layer mutation either pushes/splices/filters
+   *  (length or identity changes) or replaces an element (identity changes),
+   *  and `base` is frozen and never reassigned, so identity IS the freshness
+   *  key. Do NOT mutate a layer object in place after it has been merged; add
+   *  or replace the layer instead (the merge keys on the array's identities). */
+  private pass1From: NodeLayer[] | null = null
 
   get anchors(): Anchor[] {
     return this._anchors
@@ -1127,6 +1139,23 @@ export class Node {
   }
 
   compileLocal(): void {
+    // PASS-1 FRESHNESS (spec `pass1-freshness.md` §2) — the merge below is a
+    // pure function of the frozen `base` + the `layers` array, so a node whose
+    // layers are element-identical to the snapshot its current `pass1` was
+    // merged from is ALREADY fresh: skip the rebuild. This is what keeps
+    // `compile(slice)`'s slice-as-context ancestor visits from re-merging an
+    // unchanged ancestor chain on every one-node write.
+    const snapshot = this.pass1From
+    if (snapshot !== null && snapshot.length === this.layers.length) {
+      let fresh = true
+      for (let i = 0; i < snapshot.length; i++) {
+        if (snapshot[i] !== this.layers[i]) {
+          fresh = false
+          break
+        }
+      }
+      if (fresh) return
+    }
     const props: Record<string, unknown> = { ...(this.base.props ?? {}) }
     const css: Record<string, unknown> = { ...(this.base.css ?? {}) }
     let type = typeof this.base.type === 'string' ? this.base.type : 'div'
@@ -1191,6 +1220,7 @@ export class Node {
       css.style = normalizeStyleValue(css.style, this.id)
     }
     this.pass1 = { type, props, css, content, handlers: handlers ?? [], derived }
+    this.pass1From = this.layers.slice()
     this.ensureAutoIds()
   }
 
