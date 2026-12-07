@@ -16,12 +16,15 @@ to pick up next.
 > `docs/specs/pass1-freshness.md`; decision `docs/decisions.md` `PASS1-FRESHNESS-MEMO`; defect row
 > `docs/defects.md` `PASS1-ANCESTOR-REMERGE` (FIXED); red set `tests/unit/pass1-freshness.test.ts`
 > PF-1..PF-9.
-> **Battery (NEW, reusable):** `scripts/measure-incremental-apply.mjs` — builds the graph over
-> sequential `ClientAPI.apply` + `flush` renders (one `layer-apply` per parent per level, then one
-> content `state-slice` per leaf) and compares the final output against a bootstrap twin. Baseline vs
-> memo at d8/d9: ancestor re-merges **13→1 / 14→1**, output parity OK, wall time unchanged.
-> **Honest result:** the redundant work is gone but the end-to-end win is inside the noise band
-> (fork-page d12 pass-2 median difference 0.6%) — pass-1 merging was never the bottleneck. Report:
+> **Battery (NEW, reusable):** `scripts/measure-incremental-apply.mjs` — builds the graph ON an
+> existing render (the root is rendered first; then one `layer-apply` per parent per level, one render
+> per level through the engine's own microtask drain + `takePass2States`, **no `flush()`**; then one
+> content `state-slice` per leaf on that render) and compares the final output against a bootstrap twin.
+> Existing-node re-merges per dirty node: **6-25 (baseline, = slice size) → 1.00** across d2-d9;
+> d9 build leg **12,802 → 511**; one-node content write **11 → 1**; output parity OK.
+> **Honest result:** the redundant work is gone and the d9 build leg is ~6.5% faster, but the
+> content leg is render-dominated and the fork-page d12 pass-2 is unchanged within noise (median
+> 0.6%) — pass-1 merging was never the bottleneck. Report:
 > `docs/probes/pass1-freshness-2026-12-07.md`.
 > **⚠ Measurement-host note:** on this host the runtime fork pages read d12 pass-2 **~4.3-5.2s**
 > (recorded band ~1.3-1.6s) and the growth guard breaches **with the change reverted too**

@@ -1891,6 +1891,7 @@ list (specs + skill + summary + migration citations) is recorded there.
   battery `scripts/measure-incremental-apply.mjs`); decision row
   `docs/decisions.md` **`PASS1-FRESHNESS-MEMO`**; defect row
   `docs/defects.md` `PASS1-ANCESTOR-REMERGE` FIXED. **Honest result:** the
-  redundant re-merge is gone (13→1 at d8) but the end-to-end win is inside
+  redundant re-merge is gone (existing-node re-merges 6-25 → 1 per dirty node;
+  d9 build leg 12,802 → 511) and the d9 build leg is ~6.5% faster, but the end-to-end win is small
   the noise band — pass-1 merging was never the bottleneck. Version class
   `X.X.Y`; **no cut in this pass** (`package.json` stays `0.7.1`).
