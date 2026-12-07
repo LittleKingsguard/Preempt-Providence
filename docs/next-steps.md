@@ -853,7 +853,7 @@ contents are `UNVERIFIED` in their own rows (they are not restated here).
 > divergence reproduced (1 node; benign control 0); union compile 0.5–1.7 ms vs per-focus
 > 1.9–6.4 ms, but the flush total is 9.3–18.7 ms, so the end-to-end win is a minority (not
 > 8.97×); the host loop (1.4–2.6 ms) and the engine flush both run; no multi-dirty path flush
-> observed, so Stage 1 is not triggered. **R2-A is not justified by the measurement.** **Stage 1:** path/placement member dedupe (`0.7.1`) only if a multi-dirty path flush
+> observed, so Stage 1 is not triggered. **The 8.97× speed claim is not supported; R2-A remains a semantic/determinism decision pending the owner.** **Stage 1:** path/placement member dedupe (`0.7.1`) only if a multi-dirty path flush
 > is measured; re-pin `path-fork-e2e.test.ts:400/:437`. **Stage 2:** family union (`0.8.0`) only
 > on an owner semantic ruling and if it beats R3. **No new `markDirty`** — `Node.markDirty(scope)`
 > already exists; fold a sync entry into the pending `Supervisor.invalidate`.

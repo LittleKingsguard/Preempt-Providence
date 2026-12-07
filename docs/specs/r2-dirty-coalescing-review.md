@@ -1,6 +1,6 @@
 # R2 — per-generation dirty-set coalescing (`markDirty`/`compileDirty`, union compile)
 
-**Status: PARK** (step 3 of the three-agent gate, AGENTS.md item 9c).
+**Status: PARK — PENDING THE OWNER'S SEMANTIC RULING** (step 3 of the three-agent gate, AGENTS.md item 9c). The 8.97× speed claim is falsified by the Stage 0 measurement; the semantic/determinism case is undecided. See the correction at the end of this record.
 Reviewed tree: `provident-ssr` **0.7.0** (`package.json:3`), read-only; downstream checked at
 `Provident-Electron/src/renderer/runtime.ts`. Date: 2026-12-06.
 Inputs: the step-1 validity and step-2 critique passes. This step re-derived every
@@ -464,3 +464,31 @@ union twice and calling it idempotency; comparing only the intersection of key s
 **Downstream (read-only)**
 
 - `Provident-Electron/src/renderer/runtime.ts:849-872` — synchronous `apply` + per-node compile loop; `:851-853` "never the pass-2, whose states arrive in a microtask"; `:854` mode read; `:859-861` path/family compile; `:872` `commitRender`; `:425-454` bootstrap; `:486-492` `mergePass2`; `:1031-1040` `settleGate`.
+
+---
+
+## ✎ CORRECTION 2026-12-06 (post-Stage-0) — the PARK conflated two tests
+
+The Stage 0 report (`docs/probes/r2-dirty-coalescing-2026-12-06.md`) falsifies the **8.97× speed
+claim** on the downstream-shaped 41-dirty graph. It does **not** decide the
+**semantic/determinism** question. The original `Status: PARK` and the Stage 0 headline
+("R2-A is not justified by the measurement") read as if the performance failure were the
+disposition; that is wrong.
+
+- The union is a **semantic redefinition** of family-mode pass-2 (S1-S8). Its justification, if
+  any, is **determinism**: it replaces the current unpinned last-wins order
+  (`handoffs-review-11.md:101-103`) with one union-context value. That is a contract change the
+  owner must rule on.
+- The measured speed is a **side effect**. Stage 0 shows the union compile is 2-3× faster on
+  the 41-dirty shallow shape, but the flush total is dominated by non-compile work, so the
+  end-to-end win is a minority. That falsifies the **8.97× claim**; it does not falsify the
+  determinism case.
+- The "downstream pays twice" finding is an **ownership/scope** fact: an engine-only union
+  leaves the host's loop; the host must change too. It is a reason to sequence, not to reject
+  the semantics.
+
+**Corrected status:** `PARK — PENDING THE OWNER'S SEMANTIC RULING`. If the owner wants the
+deterministic union values, this is an `0.8.0` contract change on determinism grounds, with the
+measured speed as a side effect; if not, R2-A is dead regardless of speed and only the
+parity-safe path/placement dedupe (Stage 1, if measured) remains. The Stage 0 measurement's
+role is to falsify the **speed claim** and size the side effect — not to decide the semantics.
