@@ -50,7 +50,7 @@ to pick up next.
 > day, and the breach reproduces on the pre-change baseline (`RUNTIME-FORK-PASS2-RATIO`); nothing weakened,
 > no bound moved. **The publish gate (`prepublishOnly` = tests + typecheck) stops at the live `FRS-9c`
 > assertion while the host is loaded** — publish from a quiet host (or accept the retry).
-> **CUT STATUS:** commit ✅, tag `v0.7.2` ✅ (object pending the provenance fill), the three provenance cells
+> **CUT STATUS:** commit ✅ (`eece535…`), tag `v0.7.2` ✅ (object `898fb59…`), the three provenance cells
 > filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
 
 ## ✎ PREPARED 2026-12-06 — `0.7.1` (the state/pathKey memo patch; NOT TAGGED/PUBLISHED)
