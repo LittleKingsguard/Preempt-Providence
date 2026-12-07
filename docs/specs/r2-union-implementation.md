@@ -152,6 +152,56 @@ per-focus path keeps today's `hasAnyTarget` / `consumedNames` /
 Complexity: O(valueRecords × targets(name) × depth). Acceptable for v1; note it
 in the source comment. Do not change the per-focus path.
 
+## 2A. Amendment (owner rulings 2026-12-07): the union is FOCUS-ONLY
+
+**What changed from §2.4–§2.6 as first written.** The union's first landing had a
+non-focus slice member contribute *states*: `compile` materialized seams, ran the
+emit gate and `resolveArms`/`makeCs` for every member, and the grouped store
+wrote them all. Both owner rulings forbid that — *"if it's not updating, it
+shouldn't render"* and *"the ancestors' HTML doesn't change"*: a non-focus member
+is **context only**.
+
+- `Node.compile` (union path only, `compileFocus() !== null`): all members still
+  get `compileLocal` + the `viable`/`kinds` classification (needed for gating and
+  arm termination), and a non-focus member contributes **no** `materializeSeam`,
+  no emit gate, no `makeCs`/`resolveArms`, and **no `actionable`/`dropped`
+  entry**. It is resolution input only.
+- The classification warning (`circular-source` in the viable loop) stays
+  reachable for a context member — it is a cheap graph fact, and it is where the
+  §2.6 focus gate's silenced count is observed.
+- Consequence: the union stores **only focus members**, so **no ancestor is
+  overwritten** and the renderer is handed only changed states.
+- Justification (why no context member can need the seam install/reversion): a
+  removed/added seam anchor or any structural change **dirties** the node, so it
+  is a survivor — hence a focus member (`tests/unit/r2-union.test.ts` R2-U11).
+
+**Re-pointed acceptance cases (recorded reasons, no weakening).**
+
+- **R2-U4** — the old assertion "the union stores the ancestor's full-context
+  value" encoded the mechanism this amendment removes (it *was* the S4 overwrite
+  and the d12 cost). The contract is now: (1) the union's **focus** states equal a
+  full-tree `compile(allNodes)` oracle for those nodes, in either insertion
+  order; (2) a **non-focus ancestor's stored states are UNTOUCHED** by the union
+  flush; (3) the **single-focus** path still stores its slice members exactly as
+  before (including the pre-existing partial-slice ancestor overwrite — R2-U4b).
+- **R2-U9** — under focus-only a context member never reaches a warning site, so
+  the "silenced" count is 0 for the unresolved case (previously 2): the case now
+  pins the focus-only property (no context state/drop/warning), the 0 count, a
+  no-focus control, and — to keep the §2.6 mechanism non-vacuous — a suppressed
+  **loop-classification** occurrence (a non-focus cyclic pair) that is silenced
+  *and counted*, with its drop entries withheld.
+
+**Measured effect (quiet host, alternating A/B vs the pre-union commit, 2 runs
+each):** d10 pass-2 **358.0/367.5 → 226.6/230.0 ms**; d12 pass-2
+**3254.7/3008.2 → 2367.8/2434.4 ms** (−25%). The growth guard then reads
+**8.99×** (the `npm test` phase-B run — d12 2114.3 ms at d10 235.2 ms),
+**9.29×** (demo:smoke) and **10.34×** (a second demo:smoke on the same host) —
+i.e. it **straddles the 10× bound** rather than failing structurally: the d12
+target (materially below ~2.7 s) is met, but the amendment also lowers the d10
+arm (to ~230 ms), so the ratio hovers at the bound. The remaining
+super-linearity is the per-dirty `focusedSliceFor` provider-universe sweep in the
+union slice build (R3), not the emit/resolve path this amendment removed.
+
 ## 3. Red list (write first, run, report red)
 
 `tests/unit/r2-union.test.ts` (or `tests/integration/` if the fixtures need a
