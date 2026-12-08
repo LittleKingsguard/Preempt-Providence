@@ -711,6 +711,14 @@ export class Supervisor {
   private unionSliceFor(nodes: readonly Node[]): Node[] {
     const set = new Map<NodeId, Node>()
     let needUniverse = false
+    // FR-16 Finding 1 — the universe is scoped to the NAMES the union's targets
+    // actually name. Every resolution arm queries by name (own / in-slice
+    // descendants / ancestors / the reason-only fallback), so a provider whose
+    // source/duplex name is not in this set can never be consulted; adding it is
+    // pure read volume (the consumer measured 211 of 223 live nodes read to emit
+    // 9 on a pane-composition flush). Collected only from the survivors that
+    // actually force the universe branch (their hub did not answer).
+    const needNames = new Set<string>()
     for (const node of nodes) {
       // this survivor's own closure — ancestors (inclusive) + its subtree
       const local = new Map<NodeId, Node>()
@@ -748,7 +756,10 @@ export class Supervisor {
             }
           }
         }
-        if (!hubAnswers) needUniverse = true
+        if (!hubAnswers) {
+          needUniverse = true
+          for (const name of names) needNames.add(name)
+        }
       }
       for (const [id, n] of local) if (!set.has(id)) set.set(id, n)
     }
@@ -756,7 +767,10 @@ export class Supervisor {
     if (needUniverse) {
       for (const n of this.allNodes()) {
         if (set.has(n.id)) continue
-        if (n.anchors.some((a) => (a.role === 'source' || a.role === 'duplex') && typeof a.target === 'string')) {
+        if (n.anchors.some((a) =>
+          (a.role === 'source' || a.role === 'duplex') &&
+          typeof a.target === 'string' &&
+          needNames.has(a.target))) {
           set.set(n.id, n)
         }
       }

@@ -89,7 +89,13 @@ With `compileMode === 'path'`: every survivor keeps `compilePathSlice(node)`
 ### 2.4 The union compile
 
 - Build `unionSlice` = the union of `focusedSliceFor(node)` over the union
-  group, **ordered by depth then id** (dedupe by id).
+  group, **ordered by depth then id** (dedupe by id). The conditional provider
+  universe (added once when a survivor's path carries a target and its hub does
+  not answer) is **name-scoped to the union's target names** — a provider whose
+  source/duplex name no union target names can never be consulted by any
+  resolution arm (all query by name), so adding it is pure read volume (FR-16
+  Finding 1; consumer probe: 211 of 223 live nodes read to emit 9; red set
+  `tests/unit/union-slice-scope.test.ts`).
 - Set the leaf module's focus set to the union group's ids, call
   `unionGroup[0].compile(unionSlice)` **once**, then clear the focus set.
 - `groupByNode(cr.actionable)` → **delete every skip id** (defensive; they are
