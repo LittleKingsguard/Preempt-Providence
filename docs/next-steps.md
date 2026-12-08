@@ -46,7 +46,7 @@ to pick up next.
 > smoke **SMOKE OK** (growth guard **6.06×** vs 10×, margin 1.65×); `npm pack` **119 files / 328,527 B /
 > shasum `2cc85f86…` / 0 docs**; install-test imports the barrel (69 exports) + `core/node.js` at `0.8.1`;
 > **`npm publish --dry-run` exit 0**.
-> **CUT STATUS:** commit ✅, tag `v0.8.1` ✅ (object pending the provenance fill), the three provenance cells
+> **CUT STATUS:** commit ✅ (`da528fe…`), tag `v0.8.1` ✅ (object `3b0feb0…`), the three provenance cells
 > filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
 > **Consumer verification:** after the publish, the demo's `npm run deploy` + `npm run probe:open-slice`
 > prints the new flush-4 read number (FR-16's instrument; the upstream tree stays untouched).
