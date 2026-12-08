@@ -33,6 +33,24 @@ to pick up next.
 > **Next lever for the ancestor-recompile cost:** R2 (union coalescing) remains PARKED pending the
 > owner's semantic ruling; the measured redundancy is in slice construction + resolution, not pass-1.
 
+## ✎ PREPARED 2026-12-07 — `0.8.1` (the FR-16 name-scope patch; TAGGED, PUBLISH OWED)
+
+> `package.json`/`package-lock.json` are **0.8.1**. The release row (`docs/releases.md` 0.8.1) and the index
+> row (`docs/decisions.md` `RELEASE-0.8.1`) record the release commit + date and the tag `v0.8.1`; the
+> **publish is OWED**.
+> **Contents by reference:** the **FR-16 amendment to `R2-UNION-GO`** — the union slice's conditional
+> provider universe is name-scoped to the union's target names (providers of unqueried names are
+> unreachable; the consumer measured 211 of 223 live nodes read to emit 9). Spec
+> `docs/specs/r2-union-implementation.md` §2.4; red set `tests/unit/union-slice-scope.test.ts` (2 cases).
+> **Pre-flight:** phase A **99 files / 1604 passed + 9 skipped**, phase B **14/14**; `typecheck` clean;
+> smoke **SMOKE OK** (growth guard **6.06×** vs 10×, margin 1.65×); `npm pack` **119 files / 328,527 B /
+> shasum `2cc85f86…` / 0 docs**; install-test imports the barrel (69 exports) + `core/node.js` at `0.8.1`;
+> **`npm publish --dry-run` exit 0**.
+> **CUT STATUS:** commit ✅, tag `v0.8.1` ✅ (object pending the provenance fill), the three provenance cells
+> filled by the provenance commit; **PUBLISH OWED** — `npm publish --otp=<code>` (account `auth-and-writes`).
+> **Consumer verification:** after the publish, the demo's `npm run deploy` + `npm run probe:open-slice`
+> prints the new flush-4 read number (FR-16's instrument; the upstream tree stays untouched).
+
 ## ✎ PREPARED 2026-12-07 — `0.8.0` (the R2 union minor; TAGGED, PUBLISH OWED)
 
 > `package.json`/`package-lock.json` are **0.8.0**. The release row (`docs/releases.md` 0.8.0) and the index
